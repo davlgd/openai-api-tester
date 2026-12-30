@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.8.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.0). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.8.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.9.0-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -22,7 +22,7 @@ openai-api-tester sample collision > collision.sse
 openai-api-tester inspect collision.sse --at client-input
 ```
 
-The sample exits with **1**. Event 4 assigns a second item to the index first claimed at event 3. [Read the evidence, export a case and replay it](https://github.com/davlgd/openai-api-tester/blob/main/docs/offline.md).
+The sample command writes the file and exits with **0**. Inspection exits with **1**. Event 4 assigns a second item to the index first claimed at event 3. [Read the evidence, export a case and replay it](https://github.com/davlgd/openai-api-tester/blob/main/docs/offline.md).
 
 ## Share a case
 
@@ -48,9 +48,15 @@ This prints a plan without a connection. [Review the scenarios, limits and priva
 
 Inspect a sequence of turns offline. [Run the session example](https://github.com/davlgd/openai-api-tester/blob/main/docs/sessions.md) to trace a missing result through a retry and a fallback. The timeline links to the same evidence as the machine report.
 
+## Check the evidence
+
+[See the qualification results](https://github.com/davlgd/openai-api-tester/blob/main/docs/qualification.md) for 15 synthetic failure patterns, their valid controls and uncertain inputs. [Use the candidate formats](https://github.com/davlgd/openai-api-tester/blob/main/docs/formats.md) to add a case or check a fix in another test suite.
+
 ## Using the web tester
 
-Run `openai-api-tester` without arguments. Open `http://localhost:9000`, set the destination, select an operation and review the request before sending. To listen on loopback only, set `OAT_LOCAL_PORT` to an available port such as `9000`. The normal launcher still listens on all interfaces. In development, setting `OAT_LOCAL_PORT` also turns off automatic reload.
+For local use, set `OAT_LOCAL_PORT` to an available port such as `9000` before running `openai-api-tester` without arguments. Open `http://127.0.0.1:9000`, set the destination, select an operation and review the request before sending. Change the URL if you chose a different port.
+
+With `OAT_LOCAL_PORT` set, the ordinary web tester listens on IPv4 loopback only. In development this also turns off automatic reload. With the variable unset, the ordinary launcher listens on all IPv4 interfaces. See [deployment and access](#deploy-the-web-tester) before sharing an instance.
 
 ### Saved forms
 
@@ -65,40 +71,30 @@ The browser remembers the server settings. Enter the host and port separately. A
 
 The response panel distinguishes empty responses, JSON, HTTP errors and event streams. It closes event streams at the headers. Upstream reads have a 90-second deadline and a 2 MiB limit on both wire and decoded data. Error previews stop at 20,000 bytes. Keep private data out of screenshots and public reports.
 
-## Deploy on Clever Cloud
+## Deploy the web tester
 
-Install Clever Tools and create a Python application:
+**Restrict access before starting the server.** Anyone who can reach the application can send requests from it. The web tester has no user authentication. Keep the capture interface on the local machine.
 
-```bash
-npm i -g clever-tools
-clever login
+Install the [release wheel](#installation) in the environment that runs the service. Start the installed executable as the service command. An unversioned package lookup at startup may select an older build. Check the version in the same environment before starting the server.
 
-clever create --type python
+```sh
+openai-api-tester --version
+unset OAT_LOCAL_PORT
+export ALLOWED_HOSTS=tester.example.org
+openai-api-tester
 ```
 
-Set the environment variables:
-
-```bash
-clever env set CC_RUN_COMMAND "uvx openai-api-tester"
-clever env set ALLOWED_HOSTS "your-app.cleverapps.io"
-```
-
-`ALLOWED_HOSTS` is required: the application only answers requests whose `Host` header it lists, and it defaults to `localhost,127.0.0.1`, so a deployed instance returns `400 Invalid host header` until its public domain is set. Give the hostname alone, without a scheme or port, and list every domain the application is served under. Whatever sits in front of the application must pass the public `Host` through unchanged — `X-Forwarded-Host` is not used. Redeploy or restart after changing the value.
-
-Deploy the application:
-
-```bash
-clever deploy
-clever open
-```
+Replace the example hostname with the one visitors use. The normal server listens on all IPv4 interfaces on port 9000 when `OAT_LOCAL_PORT` is unset. If your deployment uses `CC_RUN_COMMAND`, set it to `openai-api-tester` after installing the wheel and make sure the environment’s executable directory is on `PATH`.
 
 ### Reaching it from another device
 
-The server listens on all interfaces, so a phone or another machine on the same network can use it — but its `Host` must be listed too, alongside the loopback names you keep for local use:
+Set `ALLOWED_HOSTS` before startup. Use a comma-separated list of hostnames or IPv4 addresses without schemes or ports. Setting the list replaces the default `localhost,127.0.0.1`. For example, to keep local access and allow a workstation name on a private network, use the following setting.
 
-```bash
+```sh
 export ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.42,workstation.local
 ```
+
+An unlisted host normally receives `400 Invalid host header`. The server may redirect to the corresponding `www.` hostname if that name is allowed. A reverse proxy must preserve the original `Host` header, including the port when present. The application does not use `X-Forwarded-Host` for this check. Host and origin checks limit which pages can submit a request. They do not identify visitors or restrict outgoing destinations.
 
 ## Development
 
@@ -124,31 +120,35 @@ uv run --locked python tests/packages.py
 
 These settings apply to the web tester. The [live command](https://github.com/davlgd/openai-api-tester/blob/main/docs/live.md#make-an-approved-request) always verifies HTTPS certificates with its default trust bundle. It ignores custom trust settings and client certificates.
 
-Outgoing calls verify TLS certificates against [certifi](https://pypi.org/project/certifi/) by default. Four optional environment variables cover private CAs and mutual TLS:
+The web tester verifies outgoing connections by default. You can change the trust store and present a client certificate for mutual TLS.
 
 | Variable | Effect |
-|---|---|
-| `SKIP_TLS_VERIFY` | `true` (case-insensitive, surrounding spaces ignored) disables certificate verification entirely; anything else is read as `false`, and a value that is neither is logged as invalid |
-| `CUSTOM_CA_BUNDLE` | CA bundle used to verify the server: a PEM file, or an OpenSSL hashed directory |
-| `CLIENT_CERT_PATH` | Client certificate for mutual TLS |
-| `CLIENT_KEY_PATH` | Client key, when it is not already inside the certificate file |
+| --- | --- |
+| `SKIP_TLS_VERIFY` | Only `true` disables verification. The value ignores case and surrounding whitespace. An unrecognized nonempty value logs a warning and keeps verification enabled. |
+| `CUSTOM_CA_BUNDLE` | Path to a PEM file or a directory of certificate authorities with hashed links. |
+| `CLIENT_CERT_PATH` | Client certificate file. It may also contain its unencrypted key. |
+| `CLIENT_KEY_PATH` | Separate unencrypted key, used together with `CLIENT_CERT_PATH`. |
 
-`ALLOWED_HOSTS`, described under [Deploy on Clever Cloud](#deploy-on-clever-cloud), applies whether or not any of these TLS settings are used.
+The [host list](#reaching-it-from-another-device) applies independently of these settings. For example, on a restricted instance you can set the following paths before startup.
 
-```bash
-export ALLOWED_HOSTS=openai.example.com
+```sh
 export CUSTOM_CA_BUNDLE=/path/to/ca-bundle.pem
 export CLIENT_CERT_PATH=/path/to/client-cert.pem
 export CLIENT_KEY_PATH=/path/to/client-key.pem
 ```
 
-The CA in use is resolved in this order: `SKIP_TLS_VERIFY`, then `CUSTOM_CA_BUNDLE`, then the standard `SSL_CERT_FILE` and `SSL_CERT_DIR`, then certifi. Directory paths, for `CUSTOM_CA_BUNDLE` as well as `SSL_CERT_DIR`, need OpenSSL's hash links: run `openssl rehash /path/to/certs` first, otherwise verification fails even though the certificates are there. A misconfiguration — a missing file, a path that is not a regular file, a key without its certificate, an encrypted key — is reported in the response panel rather than silently ignored. `CLIENT_CERT_PATH` alone is valid if that file also carries the key; the key itself must not be passphrase-protected.
+When verification is enabled, the server selects the first configured source in this order.
 
-**These settings are global to the instance, and the application has no authentication.** `/api-call` accepts any destination from anyone who can reach it, so a client certificate configured here is an identity that every visitor can use, against any host they choose. Set `CLIENT_CERT_PATH` only on an instance whose access you control — not on a public deployment.
+1. `CUSTOM_CA_BUNDLE`
+2. `SSL_CERT_FILE`
+3. `SSL_CERT_DIR`
+4. The default certificate bundle distributed with the client dependencies
 
-Network access control is not by itself enough: a page on another site can make a visitor's browser submit a form to an instance that browser can reach, including one bound to loopback. `/api-call` therefore rejects submissions that do not come from the tester's own page, and the application only answers requests whose `Host` header is in `ALLOWED_HOSTS` — which is what stops a hostile domain resolving to this instance from satisfying that same-origin check. Neither authenticates anyone who can open the page themselves.
+A certificate directory needs hashed links. Prepare the directory with `openssl rehash /path/to/certs`. An unreadable certificate, a missing key or an encrypted key can prevent the request. The response panel explains configuration errors.
 
-Disabling verification while a client certificate is configured is allowed, since testing an unverified endpoint is the point of `SKIP_TLS_VERIFY`. Be aware of what it means: the peer is not authenticated, so it receives the certificate and a handshake proof — not the private key, and not a token it could replay elsewhere — while an interceptor can read and alter both the request and its response, including any application tokens they carry.
+**All visitors use the instance’s TLS identity.** Anyone with access can choose the destination of an `/api-call` request. Configure a client certificate only when you control access to the instance and trust its users.
+
+Disabling verification also disables peer authentication when using a client certificate. The peer receives the certificate and a handshake proof. The private key remains on the server. An interceptor can read and alter requests and responses, including application tokens. Keep verification enabled when using credentials.
 
 ## License
 

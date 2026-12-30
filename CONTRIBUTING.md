@@ -23,6 +23,10 @@ If a synthetic example changes the behavior, describe the structure of the probl
 
 The [worked example](docs/diagnostic-cases.md) explains how to turn this observation into a test that can catch an incomplete fix.
 
+## Add a diagnostic case
+
+Read the [candidate formats and migration example](docs/formats.md). Propose a synthetic failure, a valid control and an uncertain variant. State what changed, where it was observed and which reason and event you expect. Keep the [frozen collection](docs/qualification.md) unchanged when proposing another case.
+
 ## Propose a change
 
 Check the [open issues](https://github.com/davlgd/openai-api-tester/issues) for related work. For a new diagnostic rule, describe the evidence it needs, one failing case, one valid case and a situation where the evidence is insufficient.
