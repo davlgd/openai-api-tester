@@ -34,6 +34,14 @@ class ChatTests(unittest.TestCase):
         with self.assertRaises(Unsupported):
             analyze(parse([wire(sample_events("control"))]), profile="unavailable")
 
+    def test_named_chunks_are_not_default_chat_messages(self):
+        raw = chat_wire(chunks())
+        for name, result in [(b"", []), (b"message", []), (b"ping", ["named_chat_event"])]:
+            wire_bytes = b"event: " + name + b"\n" + raw
+            report = chat.analyze_chat(parse([wire_bytes]), "unknown")[0].report
+            self.assertEqual(report["gaps"], result)
+            self.assertEqual(report["outcome"], "inconclusive" if result else "pass")
+
     def test_gaps(self):
         self.assertIn("missing_end_marker", inspect(chunks(), False)["gaps"])
         self.assertIn("unfinished_choice", inspect(chunks()[:2])["gaps"])
