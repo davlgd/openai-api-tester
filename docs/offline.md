@@ -108,8 +108,12 @@ Choose `server-output`, `gateway-input`, `gateway-output` or `client-input` to m
 | `replay` | [Report](schemas/report-v1.json) | The expected evidence relationship reproduced. |
 | `compare` | [Comparison](schemas/comparison-v1.json) | The checked fields agree. Each stream keeps its own verdict. |
 | `verify` | [Verification](schemas/verification-v1.json) | The fresh recording satisfied all independently selected checks. |
+| `inspect-run` | [Run result](schemas/live-v1.json) | The recorded probes completed and supplied their expected evidence. No request is repeated. |
+| `report-run` | [Share preview](schemas/share-v1.json) | The selected attempt met its expected outcome. Other attempts keep their own results. |
 
 Use [client observations](schemas/client-v1.json) to [compare client outcomes](compare.md#compare-client-outcomes). For a [regression test](verify.md), supply a separate [test definition](schemas/expect-v1.json).
+
+Use a [private run](schemas/run-v1.json) for the last two commands. [How to preview and record a live check](live.md) explains the separate network limits.
 
 Use `--json` to get one object on standard output, including [errors](schemas/error-v1.json). Human-readable errors go to standard error. Use `--help` separately. `sample` emits raw SSE bytes.
 

@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
+### Added
+
+- Preview selected compatibility checks without a connection. Execution requires `--execute`. Each attempt counts against one shared budget.
+- Choose discovery, a basic response, streaming, inert function calls, a simulated result, structured output or an expected error. No returned function is run.
+- Retain sensitive response bodies only with `--save-private`. Reinspect the run offline and review a structural report for one attempt before sharing.
+
+### Fixed
+
+- Keep the earliest proven converter failure across explicit errors and missing response boundaries. Reject test definitions whose minimum completed output already exceeds the event size limit.
+
+### Limits
+
+- Requests may incur charges. The client can cap attempts, time and retained response bytes. Requested token limits and billing depend on the service.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added
@@ -141,7 +157,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/davlgd/openai-api-tester/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/davlgd/openai-api-tester/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/davlgd/openai-api-tester/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/davlgd/openai-api-tester/compare/v0.3.0...v0.4.0

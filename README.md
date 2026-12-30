@@ -6,14 +6,14 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.6.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.7.0). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.6.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.7.0-py3-none-any.whl
 openai-api-tester --version
 ```
 
-The first install may download dependencies. The commands below work offline after installation. Older package index builds may only include the web interface.
+The first install may download dependencies. Stream analysis, comparison and verification work offline after installation. Older package index builds may only include the web interface.
 
 ## Inspect a recording
 
@@ -35,6 +35,14 @@ Run `openai-api-tester compare direct.sse relayed.sse` to locate a changed refer
 ## Verify a fix
 
 The harness selects the expected calls before it runs a converter. Check its fresh output with `openai-api-tester verify candidate.sse --expect expected.json`. [Run both example harnesses](https://github.com/davlgd/openai-api-tester/blob/main/docs/verify.md) using the files in the release source distribution.
+
+## Preview a live check
+
+```sh
+openai-api-tester live --target http://127.0.0.1:8080/v1 --scenario models
+```
+
+This prints a plan without a connection. [Review the scenarios, limits and private recording options](https://github.com/davlgd/openai-api-tester/blob/main/docs/live.md) before considering `--execute`. Live requests may incur charges.
 
 ## Using the web tester
 
@@ -109,6 +117,8 @@ uv run --locked python tests/packages.py
 ```
 
 ## TLS configuration
+
+These settings apply to the web tester. The [live command](https://github.com/davlgd/openai-api-tester/blob/main/docs/live.md#make-an-approved-request) always verifies HTTPS certificates with its default trust bundle. It ignores custom trust settings and client certificates.
 
 Outgoing calls verify TLS certificates against [certifi](https://pypi.org/project/certifi/) by default. Four optional environment variables cover private CAs and mutual TLS:
 
