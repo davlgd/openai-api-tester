@@ -26,7 +26,8 @@ class StreamEnd:
             if start == self.line_start:
                 frame = data[self.frame_start:end]
                 if b"data:" in frame:
-                    events = parse([frame]).events
+                    # A leading BOM belongs to the stream, never to a later frame.
+                    events = parse([frame], stream_start=self.frame_start == 0).events
                     if events:
                         event = events[-1]
                         kind = event.value.get("type")

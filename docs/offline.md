@@ -44,11 +44,15 @@ openai-api-tester inspect - --at client-input --json < collision.sse
 ```
 
 - **Event 3** establishes the owner of the slot. **Event 4** introduces a different item. `previous` and `at` carry the event numbers and byte ranges. Event numbers start at one. Byte offsets start at zero and exclude the end offset.
-- **Other conflicts** count subsequent contradictions that may follow from the first. They do not establish independent causes.
+- **Other conflicts** count the remaining contradictions. A late item type may reveal an earlier conflict. The report keeps the earliest event where values disagree and counts other conflicts even if they occur at the same event. They do not establish independent causes.
 - **Capture** records observed boundaries. A dispatched `response.incomplete` records a known ending. A missing terminal leaves the ending unknown. A final event without a blank line remains in `tail` with its byte range and has no event number.
 - **Gaps** list evidence limits. `unevaluated` names checks that still lack evidence. A proven conflict still fails if the stream ends early.
 
-`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. A message needs a `content` array at item and response completion. Its parts must be recognized and consistent. An empty array can pass when no part was observed. A missing `content` array, a delta without a `content_index` or inconsistent part kinds can now leave the inspection inconclusive (exit 3).
+`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. If the opening omits the item type, the reader retains earlier channel events. A matching close or final output item can establish the type and prove a channel conflict. For a function call, the reader can then compare explicit call IDs, names and argument declarations from the same item. The missing opening type still prevents a pass.
+
+A message opening may omit `content` or supply `null`. If it includes parts, their kinds must remain consistent. Item and response completion each require a `content` array. An empty array can pass when no part was observed. A missing array at completion, a delta without a `content_index` or inconsistent part kinds can leave the inspection inconclusive (exit 3).
+
+An unknown item type has no established channel restrictions. Its use of an argument event alone cannot establish a conflict. For a known function call, a gap before item completion can prevent a fragment comparison. A gap after completion cannot hide an earlier mismatch, even if the final output is the first place that identifies the call.
 
 ### When a response boundary is uncertain
 
@@ -94,6 +98,8 @@ openai-api-tester inspect recording.sse --at server-output
 ```
 
 Record the **decoded HTTP body** as UTF-8 bytes. Exclude HTTP headers, request data, chunk framing and client-side reserialization. Preserve blank lines and line endings. Stop at the recording limit. Keep the directory private and remove raw recordings after the investigation.
+
+Only the start of the entire stream can carry a UTF-8 byte order mark. A mark immediately before a later `data:` field changes its field name. Such a line cannot dispatch a terminal or end marker by itself.
 
 Choose `server-output`, `gateway-input`, `gateway-output` or `client-input` to match where you observed the bytes. Omit `--at` if unknown. One point tells you what arrived there. To attribute a change you need evidence on both sides of that change.
 
