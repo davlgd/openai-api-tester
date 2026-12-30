@@ -68,4 +68,4 @@ openai-api-tester replay case.json
 
 Expect **pass**, exit **0**, and `index.collision` between events 3 and 4. Explain which two different items share one index. Replay establishes that the failure is reproducible. Event numbers refer to the synthetic file. A pass cannot validate a converter fix.
 
-[How to verify fresh output](diagnostic-cases.md#does-the-fix-work) · [Limits of this trial](handoff.md)
+[How to verify fresh output](verify.md) · [Limits of this trial](handoff.md)

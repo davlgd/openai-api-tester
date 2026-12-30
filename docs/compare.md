@@ -18,9 +18,26 @@ The result identifies `index.collision` at event 4 in each file and returns **1*
 
 For a real investigation, record the same operation at two points using the [capture guide](offline.md#record-a-local-response). Keep all inputs private. One of the inputs may come from standard input using `-`.
 
-- **Request shape** is optional. Supply `--left-request` and `--right-request` with local JSON body files. The check compares field names, types and array lengths. Integer and decimal values both count as JSON numbers. It ignores literal prompt text and cannot establish equivalent intent. An omitted pair leaves the comparison scoped to the recordings. A missing side or a known shape mismatch prevents an equivalence verdict.
-- **Alignment** uses response order, item positions, choice indexes and tool indexes. Independent interleaving and a consistent renaming of generated IDs can leave the result unchanged. A fragment referring to the wrong item remains a conflict. When two calls share an ID on only one side, the report links both observations of the IDs. This includes calls in distinct Chat choices or separate Responses turns. Reuse across turns is a structural difference, and does not by itself violate a response rule. It ranks changes by the later event of each pair, then the earlier event, then the kind of difference. When one stream fails, the comparison needs a compatible event order and matching routes up to the conflict. An index change on a continuation must refer to the original opening, with matching later routes and event counts. Reordered fragments can otherwise look like a changed index. The context distinguishes `ambiguous_alignment` from `insufficient_evidence` when an inspection lacks the evidence to decide.
-- **Content** includes the output kind, function name and exact assembled argument string. Refusals remain distinct from text. Responses uses the indexed content parts. Chat compares the observed channels of a finished choice and ignores empty text fragments. Chunk boundaries, generated prose, timing and accounting values are outside this comparison. Passing says nothing about answer quality or billing.
+### What the comparison can establish
+
+| Evidence | What is compared | Limit |
+| --- | --- | --- |
+| Requests, if supplied | JSON field names, types and array lengths. Integers and decimals both count as numbers. | The same shape can carry different instructions. |
+| Stream structure | Response order, item positions, choice indexes and tool indexes. | A consistent renaming of generated IDs or independent interleaving may leave the result unchanged. |
+| Outputs | Output kind, function name and exact assembled argument string. Refusal and text are distinct. | Chunk boundaries, generated prose, timing and accounting are outside this check. |
+
+Supply both request bodies as local JSON files with `--left-request` and `--right-request`. With neither file, the comparison covers only the recordings. A missing side or a known shape mismatch prevents an equivalence verdict.
+
+Responses uses indexed content parts. Chat compares the observed channels of a finished choice and ignores empty text fragments. Neither profile measures answer quality or billing accuracy.
+
+### How to read the first difference
+
+The comparison sorts pairs by their later event number, then the earlier number, then the kind of difference. If two calls share an ID on only one side, the report links both observations. This can happen across Chat choices or Responses turns. Reuse across turns counts as a structural difference even when each response is valid.
+
+If one stream fails, the comparison needs matching routes up to the conflict. A changed continuation index must still point back to the original opening by ID. The event counts and all later routes must agree. Otherwise, a pair of reordered fragments can look like a changed index.
+
+- `ambiguous_alignment` means the comparison could not match the two event sequences reliably.
+- `insufficient_evidence` means an inspection lacks the evidence to decide, or identical failing inputs have incomplete coverage.
 
 ## Choose a profile
 
@@ -88,4 +105,4 @@ The input digest links each record to its own bytes. It cannot certify who ran t
 | 3 | Evidence, alignment or coverage was insufficient. |
 | 4 | A required profile, version or method is unsupported. |
 
-Use [inspection](offline.md) for a single recording. Two observations can agree while omitting the same required call. Identical complete recordings with the same conflict and no gaps compare as equal. Both individual results still say `fail`. [A regression test](diagnostic-cases.md#does-the-fix-work) needs independent expectations.
+Use [inspection](offline.md) for a single recording. Two observations can agree while omitting the same required call. Identical complete recordings with the same conflict and no gaps compare as equal. Both individual results still say `fail`. [A regression test](verify.md) needs independent expectations.

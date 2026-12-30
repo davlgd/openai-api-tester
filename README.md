@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.5.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.6.0). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.5.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.6.0-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -31,6 +31,10 @@ Use `openai-api-tester report collision.sse` to preview a Markdown summary and, 
 ## Compare two exchanges
 
 Run `openai-api-tester compare direct.sse relayed.sse` to locate a changed reference. Use `--profile chat-sse/1` for Chat Completions. [Compare stream structure and independent client results](https://github.com/davlgd/openai-api-tester/blob/main/docs/compare.md).
+
+## Verify a fix
+
+The harness selects the expected calls before it runs a converter. Check its fresh output with `openai-api-tester verify candidate.sse --expect expected.json`. [Run both example harnesses](https://github.com/davlgd/openai-api-tester/blob/main/docs/verify.md) using the files in the release source distribution.
 
 ## Using the web tester
 
