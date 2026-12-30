@@ -107,7 +107,7 @@ def highlights(report, html):
         earlier = (" · earlier " + reference(first["previous"], html)) if first["previous"] else ""
         yield f"First conflict {reference(first['event'], html)}{earlier} · {MESSAGES[first['reason']]}"
         if report["additional_conflicts"]:
-            yield f"Other conflicts after this finding · {report['additional_conflicts']}"
+            yield f"Other conflicts · {report['additional_conflicts']}"
     for gap in report["gaps"]:
         yield f"Gap {reference(gap['event'], html)} · {gap['reason'].replace('_', ' ')}"
 

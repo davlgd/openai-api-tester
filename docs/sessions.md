@@ -65,12 +65,16 @@ Invalid forward links, cycles, duplicate event IDs and references to the wrong r
 Keep the [test definition](schemas/session-expect-v1.json) under your control, separate from the session produced by the system under test.
 
 - List attempts in order. Require a turn, route, final status and the set of logical operations for each attempt. A retry or fallback must follow the preceding attempt of its turn. A resume can name an older attempt in that turn, for example to continue an interrupted response after a failed fallback.
-- Specify at most one transfer per destination, from its immediate parent. Order within the expected set is immaterial. Two results for one operation cannot stand in for two different operations.
+- Specify at most one transfer per destination, from its immediate parent. The parent must list each transferred operation in an attempt before the destination starts. A later retry cannot supply an earlier input. Order within the expected set is immaterial. Two results for one operation cannot stand in for two different operations.
 - Set `max_executions` to 1. This version checks for an established repeat. It does not require receipts for every operation.
 
 For example, the first turn produces A and B. The second receives both and produces C. If the third turn resends A, B and C, require only C in the transfer from the second turn. The timeline still shows all three inputs. Results from older ancestors cannot satisfy this transfer. An unresolved reference might come from an older turn or the parent. A complete list with only one link cannot carry two required results, even if its identity is unknown.
 
-`verify-session` checks the ordered attempts only with complete coverage. A missing attempt may be visible only through a stored response ID, a missing parent or an unresolved result. A turn and route can still identify a known attempt before or after the gap, even if an extra attempt brings the total back to the expected count. A reference to the past cannot account for a missing later fallback.
+`verify-session` checks the ordered attempts only with complete coverage. A missing attempt may be visible only through a stored response ID, a missing parent or an unresolved result. A reference to the past cannot account for a missing later fallback.
+
+An attempt still records a turn ID and a route when the turn record is missing. The link stays unresolved. If no allowed position matches those fields, the attempt establishes a conflict. For example, an initial attempt for a third turn cannot replace the expected fallback for the second turn.
+
+With complete coverage, a retry or fallback must refer to the preceding attempt of its turn. For example, after two recorded attempts for the same turn, a third attempt that falls back to the first skips the second. That link proves a conflict even when the turn record is missing.
 
 A receipt or result can refer to an unrecorded delivery. Each distinct call ID within the attempt could account for one missing operation. A receipt and a result naming the same unseen call cannot explain two missing operations.
 
