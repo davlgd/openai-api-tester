@@ -266,6 +266,16 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(result.report["finding"]["at"]["event"], 4)
             self.assertEqual(cases.export_case(result)["expect"]["rule"], "index.collision")
 
+    def test_numbering_starts_mid_response(self):
+        events = sample_events("collision")[:4]
+        for event in events[:3]:
+            del event["sequence_number"]
+        report = inspect(events).report
+        self.assertIn("unknown_boundary", report["gaps"])
+        self.assertEqual(report["outcome"], "inconclusive")
+        events.insert(3, {**events[1], "sequence_number": 2})
+        self.assertEqual(inspect(events).report["finding"]["rule"], "index.collision")
+
     def test_forward_gap_can_hide_the_start_of_another_response(self):
         events = sample_events("collision")[:4]
         events[3]["sequence_number"] = 5
@@ -305,6 +315,35 @@ class EvidenceTests(unittest.TestCase):
             event["sequence_number"] = n
         self.assertEqual(inspect(self.events).report["unevaluated"],
                          ["arguments.value", "item.lifecycle", "output.final"])
+
+    def test_unknown_items_and_message_parts_block_success(self):
+        text = {"type": "output_text", "text": "words"}
+        refusal = {"type": "refusal", "refusal": "no"}
+
+        def stream(kind, closed, final):
+            item = {"type": kind, "id": "message"}
+            rows = deepcopy(self.events[:2])
+            rows.extend([{"type": "response.output_item.added", "output_index": 0, "item": item},
+                         {"type": "response.output_item.done", "output_index": 0, "item": {**item, **closed}},
+                         {"type": "response.completed",
+                          "response": {"id": "demo", "status": "completed", "output": [{**item, **final}]}}])
+            for i, row in enumerate(rows):
+                row["sequence_number"] = i
+            return inspect(rows).report
+
+        visible = {"content": [text]}
+        self.assertEqual(stream("message", visible, visible)["outcome"], "pass")
+        for kind, closed, final, reason in [
+            ("custom_tool_call", {}, {}, "unknown_item_kind"),
+            ("message", {}, {}, "missing_message_content"),
+            ("message", {"content": []}, visible, "uncertain_message_part"),
+            ("message", visible, {"content": []}, "uncertain_message_part"),
+            ("message", visible, {"content": [refusal]}, "uncertain_message_part"),
+            ("message", {"content": [{"type": "unknown"}]}, visible, "unknown_message_part"),
+        ]:
+            result = stream(kind, closed, final)
+            self.assertIn(reason, result["gaps"])
+            self.assertEqual(result["outcome"], "inconclusive")
 
     def test_complete_text_and_partial_starts(self):
         message = {"type": "message", "id": "m", "role": "assistant", "content": []}
