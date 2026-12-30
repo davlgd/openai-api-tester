@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from jsonschema import Draft202012Validator
 
@@ -113,12 +113,41 @@ class QualificationTests(unittest.TestCase):
                 del incomplete["checks"][key]
                 self.assertFalse(q.check(case, target, incomplete, self.data))
                 contradictory = deepcopy(report)
-                contradictory["checks"][key]["outcome"] = "inconclusive"
+                contradictory["checks"][key].update(outcome="inconclusive", reason="evidence_gaps")
                 self.assertFalse(q.check(case, target, contradictory, self.data))
+                wrong_reason = deepcopy(report)
+                wrong_reason["checks"][key]["reason"] = "wrong_function"
+                self.assertFalse(q.check(case, target, wrong_reason, self.data))
+                wrong_source = deepcopy(report)
+                row = wrong_source["checks"][key]
+                row["at"] = None if row["at"] else {"event": 1, "start": 0, "end": 1}
+                self.assertFalse(q.check(case, target, wrong_source, self.data))
+            early = deepcopy(report)
+            early["checks"]["completed-output"]["at"]["event"] -= 1
+            self.assertFalse(q.consistent_verification(early))
+            self.assertFalse(q.check(case, target, early, self.data))
             for key in ("schema", "analyzer", "operation", "profile", "ruleset", "outcome"):
                 mutated = deepcopy(report)
                 mutated["inspection"][key] = "unknown"
                 self.assertFalse(q.check(case, target, mutated, self.data))
+
+    def test_finding_must_link_two_ordered_events_in_this_set(self):
+        for case in self.cases:
+            if case["operation"] not in ("inspect", "verify-session"):
+                continue
+            target = case["failure"]
+            report = q.prepare(case, target, self.data)()
+            self.assertTrue(q.check(case, target, report, self.data))
+            finding = report["finding"]
+            if case["operation"] == "inspect":
+                end = finding["previous"]["end"]
+                finding["previous"]["end"] = finding["at"]["start"] + 1
+                self.assertFalse(q.check(case, target, report, self.data))
+                finding["previous"]["end"] = end
+                finding["previous"] = finding["at"]
+            else:
+                finding["previous"] = finding["event"]
+            self.assertFalse(q.check(case, target, report, self.data))
 
     def test_client_difference_must_come_from_observations_on_identical_input(self):
         case = next(row for row in self.cases if row["operation"] == "compare")
@@ -134,8 +163,37 @@ class QualificationTests(unittest.TestCase):
                 damaged = deepcopy(report)
                 damaged[side]["gaps"] = ["missing_opening"]
                 self.assertFalse(q.check(case, target, damaged, self.data))
-            report["clients"]["status"] = "unobserved"
-            self.assertFalse(q.check(case, target, report, self.data))
+                damaged = deepcopy(report)
+                observation = damaged["clients"][side]
+                if observation is None:
+                    damaged["clients"][side] = report["clients"]["left"]
+                else:
+                    observation["linked"] = False
+                self.assertFalse(q.check(case, target, damaged, self.data))
+            damaged = deepcopy(report)
+            damaged["clients"]["left"]["observed"]["calls"] += 1
+            self.assertFalse(q.check(case, target, damaged, self.data))
+            self.assertFalse(q.check(case, target, {**report, "first_difference": {}}, self.data))
+            for change in ({"status": "unobserved"}, {"changed": ["calls", "items"]},
+                           {"compared": ["calls"]}, {"unobserved": ["items"]}):
+                damaged = deepcopy(report)
+                damaged["clients"].update(change)
+                self.assertFalse(q.check(case, target, damaged, self.data))
+
+    def test_linked_client_reports_require_matching_input_digests(self):
+        case = next(row for row in self.cases if row["operation"] == "compare")
+        for cls in q.CLASSES:
+            target = case[cls]
+            key = target["input"]
+            report = q.prepare(case, target, self.data)()
+            self.assertTrue(q.check(case, target, report, self.data))
+            for index, source in enumerate(self.data[key]["observations"]):
+                if source is None:
+                    continue
+                with self.subTest(condition=cls, side=index):
+                    fixture = deepcopy(self.data[key])
+                    fixture["observations"][index]["input_sha256"] = "0" * 64
+                    self.assertFalse(q.check(case, target, report, {**self.data, key: fixture}))
 
     def test_controls_cannot_hide_missing_evidence_behind_a_passing_verdict(self):
         prepare = q.prepare
@@ -196,14 +254,16 @@ class QualificationTests(unittest.TestCase):
                 side["finding"] = q.prepare(case, case["failure"], self.data)()["finding"]
             self.assertFalse(q.check(case, target, report, self.data))
 
-    def test_a_passing_subcheck_cannot_establish_the_expected_failure(self):
+    def test_only_a_failing_subcheck_can_establish_the_expected_failure(self):
         case = next(row for row in self.cases if row["id"] == "swapped-values")
         target = case["failure"]
         report = q.prepare(case, target, self.data)()
         self.assertTrue(q.check(case, target, report, self.data))
-        # A second failed check still explains the overall outcome, but
-        # the check with the expected event and reason now claims success.
-        report["checks"]["arguments"]["outcome"] = "pass"
+        # A second failure explains the overall verdict. Only the now
+        # inconclusive check has the required event and reason.
+        report["checks"]["arguments"]["outcome"] = "inconclusive"
+        self.assertTrue(q.consistent_verification(report))
+        self.assertNotIn((target["reason"], target["event"]), q.evidence(report))
         self.assertFalse(q.check(case, target, report, self.data))
 
     def test_preserve_observation_points_across_all_profiles(self):
@@ -248,35 +308,74 @@ class QualificationTests(unittest.TestCase):
                 self.assertIn(b"Install the matching tester", result.stderr)
                 self.assertNotIn(b"Traceback", result.stderr)
 
-    def test_only_a_scored_baseline_returns_one(self):
-        def invoke(*args):
-            output, error = StringIO(), StringIO()
-            with redirect_stdout(output), redirect_stderr(error):
-                status = q.main(list(args))
-            return status, output.getvalue(), error.getvalue()
+    @staticmethod
+    def invoke(*args):
+        output, error = StringIO(), StringIO()
+        with redirect_stdout(output), redirect_stderr(error):
+            status = q.main(list(args))
+        return status, output.getvalue(), error.getvalue()
 
-        for args, code in ((["--repeat", "1"], 0), (["--baseline"], 1)):
-            status, text, error = invoke(*args)
+    def test_baseline_and_repetitions_are_mutually_exclusive(self):
+        for args in (["--repeat", "5", "--baseline"], ["--baseline", "--repeat=7"]):
+            with self.subTest(args=args), patch.object(q, "read_set") as read:
+                with self.assertRaises(SystemExit) as exc:
+                    self.invoke(*args)
+                self.assertEqual(exc.exception.code, 2)
+                read.assert_not_called()
+
+    def test_aborted_analysis_returns_two_without_a_result(self):
+        for offset, reason in ((1, "Limit not enforced"), (-1, "Input byte")):
+            with patch.object(q.recording, "MAX_BYTES", q.BOUNDARIES["bytes"] + offset):
+                status, text, error = self.invoke("--repeat", "1")
+                self.assertEqual((status, text), (2, ""))
+                self.assertIn("aborted during analysis", error)
+                self.assertIn(reason, error)
+        with patch.object(q, "prepare", return_value=Mock(side_effect=[{}, {"changed": True}])):
+            status, text, error = self.invoke("--repeat", "1")
+            self.assertEqual((status, text), (2, ""))
+            self.assertIn("Different results", error)
+
+    def test_unexpected_exceptions_never_look_like_a_scored_failure(self):
+        private = "private-details"
+        for stage, replacement, kind in (
+            ("read_set", Mock(side_effect=KeyError(private)), "KeyError"),
+            ("prepare", Mock(return_value=lambda: {private: True}), "KeyError"),
+            ("privacy", Mock(side_effect=RuntimeError(private)), "RuntimeError"),
+            ("at_limits", Mock(side_effect=ValueError(private)), "ValueError"),
+            ("platform_details", Mock(return_value={private}), "TypeError"),
+        ):
+            args = ["--repeat", "1"] if stage == "prepare" else ["--baseline"]
+            with self.subTest(stage=stage), patch.object(q, stage, replacement):
+                status, text, error = self.invoke(*args)
+                self.assertEqual((status, text), (2, ""))
+                self.assertEqual(len(error.splitlines()), 1)
+                self.assertTrue(error.strip().endswith(kind))
+                self.assertNotIn(private, error)
+
+    def test_only_a_scored_baseline_returns_one(self):
+        for args, code, repetitions in (([], 0, 5), (["--repeat", "1"], 0, 1), (["--baseline"], 1, 0)):
+            status, text, error = self.invoke(*args)
             self.assertEqual((status, error), (code, ""))
             report = json.loads(text)
             self.assertEqual(report["baseline"], bool(code))
+            self.assertEqual(report["repetitions"], repetitions)
             self.assertEqual(report["qualified"], not code)
             self.assertEqual(len(report["mismatches"]), 30 if code else 0)
             self.assertEqual(sum(report["skipped"].values()), 0)
         with patch.object(q.diagnostics, "VERSION", "0.8.0"):
-            status, text, error = invoke("--baseline")
+            status, text, error = self.invoke("--baseline")
             self.assertEqual((status, text), (2, ""))
             self.assertIn("version targeted", error)
         with patch.object(q, "DIGEST", "0" * 64):
-            status, text, error = invoke("--baseline")
+            status, text, error = self.invoke("--baseline")
             self.assertEqual((status, text), (2, ""))
             self.assertIn("frozen fixture set has changed", error)
         with tempfile.TemporaryDirectory() as temp, patch.object(q.sys, "prefix", temp):
-            status, text, error = invoke("--installed", "--baseline")
+            status, text, error = self.invoke("--installed", "--baseline")
             self.assertEqual((status, text), (2, ""))
             self.assertIn("isolated installation", error)
         with patch.object(q, "read_set", side_effect=OSError("private path")):
-            status, text, error = invoke("--baseline")
+            status, text, error = self.invoke("--baseline")
             self.assertEqual((status, text), (2, ""))
             self.assertNotIn("private path", error)
 

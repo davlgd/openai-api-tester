@@ -30,8 +30,8 @@ except ImportError:
     raise SystemExit(2) from None
 
 CORPUS = ROOT / "examples" / "qualification"
-NAME = "evidence-15-b"
-DIGEST = "50770c0c77fd4314a2138d6c7e5bbabe7037c5653e801500487cd7921e782302"
+NAME = "evidence-15-c"
+DIGEST = "7b8119eefd9b463af76173e62d46c6f9e25d675d2ed22b9f73960a6c0c1a1210"
 # Pin the advertised limits separately. Changing a parser constant must not
 # silently change both the test data and the published qualification target.
 BOUNDARIES = {"bytes": 4 * 1024 * 1024, "event_bytes": 256 * 1024, "events": 10_000,
@@ -39,6 +39,10 @@ BOUNDARIES = {"bytes": 4 * 1024 * 1024, "event_bytes": 256 * 1024, "events": 10_
 CLASSES = {"failure": "fail", "control": "pass", "uncertain": "inconclusive"}
 COUNTS = {"external_incidents": 0, "patterns": 15, "fail": 15, "pass": 15,
           "inconclusive": 15, "distinct_controls": 5, "repeated_variants": 0}
+
+
+class QualificationError(ValueError):
+    """A fixed diagnostic from the qualification protocol."""
 
 
 def read_set(folder=CORPUS):
@@ -49,35 +53,35 @@ def read_set(folder=CORPUS):
     files = sorted(folder.glob("*.json"))
     for path in files:
         if path.is_symlink() or not path.is_file() or not re.fullmatch(r"[a-z0-9-]+\.json", path.name):
-            raise ValueError("Unexpected qualification input.")
+            raise QualificationError("Unexpected qualification input.")
         # Keep the entire small collection bounded even when a file was replaced.
         with path.open("rb") as source:
             raw = source.read(remaining + 1)
         remaining -= len(raw)
         if remaining < 0:
-            raise ValueError("The frozen fixture set has changed.")
+            raise QualificationError("The frozen fixture set has changed.")
         raw = raw.replace(b"\r\n", b"\n")
         digest.update(path.name.encode() + b"\0" + raw + b"\0")
         contents[path.stem] = raw
     if digest.hexdigest() != DIGEST:
-        raise ValueError("The frozen fixture set has changed.")
+        raise QualificationError("The frozen fixture set has changed.")
     data = {stem: recording.document(raw) for stem, raw in contents.items()}
     manifest = data.pop("manifest")
     if manifest["target"] != diagnostics.VERSION:
-        raise ValueError("Install the analyzer version targeted by the frozen manifest.")
+        raise QualificationError("Install the analyzer version targeted by the frozen manifest.")
     if (manifest["name"] != NAME or manifest["schema"] != "oat.fixtures/1"
             or manifest["source"] != "synthetic" or manifest["totals"] != COUNTS):
-        raise ValueError("Wrong set or totals.")
+        raise QualificationError("Wrong set or totals.")
     cases = manifest["cases"]
     if len(cases) != COUNTS["patterns"] or len({c["id"] for c in cases}) != len(cases):
-        raise ValueError("Missing or repeated pattern.")
+        raise QualificationError("Missing or repeated pattern.")
     inputs = {case[k]["input"] for case in cases for k in CLASSES}
     definitions = {case["definition"] for case in cases if case["definition"]}
     controls = {case["control"]["input"] for case in cases}
     if set(data) != inputs | definitions or len(controls) != COUNTS["distinct_controls"]:
-        raise ValueError("Inconsistent fixture inventory.")
+        raise QualificationError("Inconsistent fixture inventory.")
     if any(case[key]["outcome"] != value for case in cases for key, value in CLASSES.items()):
-        raise ValueError("Case labels do not match the protocol.")
+        raise QualificationError("Case labels do not match the protocol.")
     return cases, data
 
 
@@ -111,7 +115,7 @@ def prepare(case, target, data):
             right = comparison.inspect(raw, case["profile"], case["point"])
             return comparison.compare(left, right, clients=tuple(obj["observations"]))
         return compare_clients
-    raise ValueError("Unknown operation.")
+    raise QualificationError("Unknown operation.")
 
 
 def evidence(report):
@@ -138,9 +142,19 @@ def evidence(report):
 def consistent_verification(report):
     """The overall verdict alone cannot certify that each assertion ran."""
     checks = report["checks"]
-    required = {"structure", "mapping", "arguments", "completed-output"}
-    if report["definition"] != "oat.expect/1" or set(checks) != required:
+    success = {"structure": "profile_satisfied", "mapping": "distinct_calls",
+               "arguments": "assembled_arguments_match", "completed-output": "completed_output_matches"}
+    if report["definition"] != "oat.expect/1" or checks.keys() != success.keys():
         return False
+    for key, row in checks.items():
+        if (row["outcome"] == "pass") != (row["reason"] == success[key]):
+            return False
+        if row["outcome"] == "pass":
+            # Only completed output has a positive location in this set.
+            if row["slot"] is not None or (row["at"] is not None) != (key == "completed-output"):
+                return False
+            if row["at"] and row["at"]["event"] != report["inspection"]["events"]:
+                return False
     observed = {row["outcome"] for row in checks.values()}
     if not observed <= {"pass", "fail", "inconclusive"}:
         return False
@@ -167,10 +181,36 @@ def complete_evidence(report):
             and report["tail"] is None and report["unevaluated"] == [])
 
 
+def client_evidence(clients, fixture):
+    """Rebuild the observation summaries from the trusted inputs."""
+    digest = sha256(stream(fixture["frames"])).hexdigest()
+    for side, source in zip(("left", "right"), fixture["observations"], strict=True):
+        if source is None:
+            if clients[side] is not None:
+                return False
+            continue
+        expected = {key: source[key] for key in ("method", "version", "outcome", "observed")}
+        if source["input_sha256"] != digest or clients[side] != {**expected, "linked": True}:
+            return False
+    compared = [] if None in fixture["observations"] else ["outcome", "calls", "items"]
+    return clients["compared"] == compared and clients["unobserved"] == []
+
+
+def ordered_finding(report, finding):
+    """Every conflict in this collection links two distinct, ordered events."""
+    if report["operation"] == "verify-session":
+        prior = finding["previous"]
+        return type(prior) is int and 1 <= prior < finding["event"] <= len(report["timeline"])
+    prior, at = finding["previous"], finding["at"]
+    return (1 <= prior["event"] < at["event"] <= report["events"]
+            and 0 <= prior["start"] < prior["end"] <= at["start"] < at["end"] <= report["bytes"])
+
+
 def check(case, target, report, data):
     schemas = {"compare": "oat.comparison/1", "inspect": "oat.report/1",
                "verify": "oat.verification/1", "verify-session": "oat.session-report/1"}
     action = case["operation"]
+    fixture = data[target["input"]]
     if (report["operation"] != action or report["schema"] != schemas[action]
             or report["analyzer"] != diagnostics.VERSION or report["outcome"] != target["outcome"]):
         return False
@@ -182,6 +222,7 @@ def check(case, target, report, data):
         changed = [target["reason"]] if target["outcome"] == "fail" else []
         if (report["wire"] != "equal" or report["first_difference"] is not None
                 or any(side["outcome"] != "pass" for side in sides)
+                or not client_evidence(report["clients"], fixture)
                 or report["clients"]["status"] != status[target["outcome"]]
                 or report["clients"]["changed"] != changed):
             return False
@@ -192,7 +233,6 @@ def check(case, target, report, data):
         sides.append(report["inspection"])
     if any((side["profile"], side["ruleset"]) != (case["profile"], case["ruleset"]) for side in sides):
         return False
-    fixture = data[target["input"]]
     if action == "verify-session":
         expected = [(i, r["point"], r["kind"]) for i, r in enumerate(fixture["events"], 1)]
         observed = [(r["event"], r["point"], r["kind"]) for r in report["timeline"]]
@@ -211,6 +251,8 @@ def check(case, target, report, data):
         if action != "compare":
             if (row["outcome"] == "fail") != (row["finding"] is not None):
                 return False
+            if row["finding"] and not ordered_finding(row, row["finding"]):
+                return False
             if row["outcome"] == "inconclusive" and (row["additional_conflicts"] or not row["gaps"]):
                 return False
     return "reason" not in target or (target["reason"], target.get("event")) in evidence(report)
@@ -225,7 +267,7 @@ def measure(call, repeats):
         observed = call()
         times.append(time.perf_counter_ns() - start)
         if observed != reference:
-            raise ValueError("Different results across repeated observations.")
+            raise QualificationError("Different results across repeated observations.")
     tracemalloc.start()
     try:
         extra = call()
@@ -233,7 +275,7 @@ def measure(call, repeats):
     finally:
         tracemalloc.stop()
     if extra != reference:
-        raise ValueError("Different result while tracing allocations.")
+        raise QualificationError("Different result while tracing allocations.")
     return reference, median(times) / 1e6, peak
 
 
@@ -302,7 +344,7 @@ def at_limits():
                 raise
             tested.append(key)
         else:
-            raise ValueError(f"Limit not enforced for {key}")
+            raise QualificationError(f"Limit not enforced for {key}")
     return tested
 
 
@@ -350,7 +392,7 @@ def privacy(data):
         logger.handlers[:] = previous
         logger.setLevel(level)
     if not preview["case"] or not one_attempt["case"] or marker.encode() not in trace.raw:
-        raise ValueError("The export probe did not exercise the expected case.")
+        raise QualificationError("The export probe did not exercise the expected case.")
     return not any(marker.encode() in item for item in [*tested, collected.getvalue().encode()])
 
 
@@ -375,27 +417,42 @@ def platform_details():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--installed", action="store_true", help="require the analyzer in this environment")
-    parser.add_argument("--repeat", type=int, default=5, choices=range(1, 21))
-    parser.add_argument("--baseline", action="store_true", help="always abstain, expect a failed gate")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--repeat", type=int, choices=range(1, 21), help="timed runs per case (default: 5)")
+    mode.add_argument("--baseline", action="store_true", help="always abstain without timing, expect a failed gate")
     args = parser.parse_args(argv)
+    repetitions = 0 if args.baseline else (args.repeat or 5)
     try:
         if args.installed and not Path(diagnostics.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
-            raise ValueError("Expected an isolated installation, found a checkout.")
+            raise QualificationError("Expected an isolated installation, found a checkout.")
         cases, data = read_set()
-        results = qualify(cases, data, baseline=args.baseline, repeats=args.repeat)
-    except (ValueError, recording.InputError) as exc:
+    except (QualificationError, recording.InputError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except OSError:
         print("Cannot read the qualification inputs.", file=sys.stderr)
         return 2
-    print(json.dumps({
-        "set": NAME, "digest": DIGEST, "analyzer": diagnostics.VERSION,
-        "profiles": sorted({case["profile"] + " · " + case["ruleset"] for case in cases}),
-        "platform": platform_details(),
-        "repetitions": 0 if args.baseline else args.repeat, "baseline": args.baseline, **results,
-    }, indent=2))
-    return 0 if results["qualified"] else 1
+    except Exception as exc:
+        print(f"Qualification aborted while loading inputs: {type(exc).__name__}", file=sys.stderr)
+        return 2
+    try:
+        results = qualify(cases, data, baseline=args.baseline, repeats=repetitions)
+        status = 0 if results["qualified"] else 1
+        output = json.dumps({
+            "set": NAME, "digest": DIGEST, "analyzer": diagnostics.VERSION,
+            "profiles": sorted({case["profile"] + " · " + case["ruleset"] for case in cases}),
+            "platform": platform_details(),
+            "repetitions": repetitions, "baseline": args.baseline, **results,
+        }, indent=2, allow_nan=False)
+    except (QualificationError, recording.InputError) as exc:
+        print(f"Qualification aborted during analysis: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        # Never echo report fields or input data from an unexpected exception.
+        print(f"Qualification aborted during analysis: {type(exc).__name__}", file=sys.stderr)
+        return 2
+    print(output)
+    return status
 
 
 if __name__ == "__main__":
