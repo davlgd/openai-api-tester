@@ -10,11 +10,35 @@ let pendingLoad = null;
 let templateReady = false;
 let sending = false;
 
+const DRAFT_PREFIX = 'oat:v1:draft:';
+const CONFIG_FIELDS = ['host', 'port', 'base_path', 'tls'];
+const byId = id => document.getElementById(id);
+let loadedBase = null;
+// Keep edits while switching operations. A destination change ends this scope.
+const tabDrafts = new Map();
+let storedDraft = null;
+
 function buildBaseUrl() {
-  const host = document.getElementById('host').value || DEFAULT_CONFIG.host;
-  const port = document.getElementById('port').value;
-  const tls = document.getElementById('tls').checked || DEFAULT_CONFIG.tls;
-  return `${tls ? 'https' : 'http'}://${host}${port ? ':' + port : ''}`;
+  const host = byId('host').value.trim();
+  const port = byId('port').value.trim();
+  const path = byId('base_path').value.trim().replace(/\/+$/, '');
+  const scheme = byId('tls').checked ? 'https' : 'http';
+  // Reject userinfo, queries and ambiguous paths before constructing a storage key.
+  if (!/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/i.test(host)) return '';
+  if (port && (!/^\d{1,5}$/.test(port) || Number(port) < 1)) return '';
+  if (!/^(\/[a-zA-Z0-9._~-]+)*$/.test(path) || path.split('/').some(s => s === '.' || s === '..')) return '';
+  try {
+    const base = new URL(scheme + '://' + host + (port ? ':' + port : '') + path);
+    return base.origin + path;
+  } catch {
+    return '';
+  }
+}
+
+function draftKey() {
+  const base = buildBaseUrl();
+  if (!base || base !== loadedBase || !Object.hasOwn(DEFAULT_BODIES, currentEndpoint())) return null;
+  return DRAFT_PREFIX + JSON.stringify([base, currentMethod(), currentEndpoint()]);
 }
 
 function activeButton() {
@@ -38,9 +62,13 @@ function responseIdValue() {
   return idInput ? idInput.value.trim() : '';
 }
 
+function validResponseId(id) {
+  return Boolean(id) && id !== '.' && id !== '..';
+}
+
 function canSend() {
-  if (!templateReady || sending) return false;
-  if (needsResponseId(currentEndpoint()) && !responseIdValue()) return false;
+  if (!templateReady || sending || !loadedBase || loadedBase !== buildBaseUrl()) return false;
+  if (needsResponseId(currentEndpoint()) && !validResponseId(responseIdValue())) return false;
   return true;
 }
 
@@ -56,7 +84,8 @@ function setTemplateReady(ready) {
 
 function setSending(active) {
   sending = active;
-  document.getElementById('clear_forms').disabled = active;
+  byId('clear_forms').disabled = active;
+  for (const id of [...CONFIG_FIELDS, 'token', 'response_id']) byId(id).disabled = active;
   const sendBtn = document.getElementById('send_btn');
   if (sendBtn) {
     sendBtn.querySelector('.btn-text').style.display = active ? 'none' : 'block';
@@ -78,11 +107,11 @@ function updateRequestUrl() {
 
   const id = responseIdValue();
   const resolvedEndpoint = hasId
-    ? endpoint.replace(ID_PLACEHOLDER, id ? encodeURIComponent(id) : ID_PLACEHOLDER)
+    ? endpoint.replace(ID_PLACEHOLDER, validResponseId(id) ? encodeURIComponent(id) : ID_PLACEHOLDER)
     : endpoint;
 
-  document.getElementById('display_url').value = baseUrl + resolvedEndpoint;
-  document.getElementById('actual_url').value = baseUrl + resolvedEndpoint;
+  document.getElementById('display_url').value = baseUrl ? baseUrl + resolvedEndpoint : '';
+  document.getElementById('actual_url').value = baseUrl ? baseUrl + resolvedEndpoint : '';
   document.getElementById('method_field').value = currentMethod();
   document.getElementById('token_field').value = document.getElementById('token').value;
 
@@ -103,58 +132,155 @@ function saved(action, fallback = null) {
 }
 
 function saveSettings() {
+  if (!buildBaseUrl()) return;
   saved(store => {
-    for (const id of ['host', 'port']) store.setItem(id, document.getElementById(id).value);
-    store.setItem('tls', document.getElementById('tls').checked);
-    storageStatus('');
+    for (const id of CONFIG_FIELDS) {
+      store.setItem(id, id === 'tls' ? byId(id).checked : byId(id).value.trim());
+    }
+    if (byId('storage_status').textContent === 'Saved forms cleared.') storageStatus('');
   });
 }
 
 function loadSettings() {
   const read = key => saved(store => store.getItem(key));
-  document.getElementById('host').value = read('host') || DEFAULT_CONFIG.host;
-  document.getElementById('port').value = read('port') ?? DEFAULT_CONFIG.port;
-  document.getElementById('tls').checked = read('tls') === 'true' || DEFAULT_CONFIG.tls;
+  byId('host').value = read('host') || DEFAULT_CONFIG.host;
+  byId('port').value = read('port') ?? DEFAULT_CONFIG.port;
+  byId('tls').checked = read('tls') === 'true' || DEFAULT_CONFIG.tls;
+  byId('base_path').value = read('base_path') ?? '';
+  loadedBase = buildBaseUrl();
+  byId('destination_error').hidden = Boolean(loadedBase);
+}
+
+function showLegacy(review = false) {
+  const old = saved(store => Object.keys(DEFAULT_BODIES)
+    .map(endpoint => [endpoint, store.getItem(endpoint + '-model')])
+    .filter(([, value]) => value !== null), []);
+  byId('legacy_warning').hidden = !old.length;
+  byId('legacy_content').textContent = review
+    ? old.map(([endpoint, value]) => endpoint + '\n' + value).join('\n\n')
+    : '';
+  byId('legacy_content').hidden = !review || !old.length;
+  byId('review_legacy').textContent = review ? 'Hide old drafts' : 'Review old drafts';
+}
+
+function removeLegacy(store) {
+  for (const endpoint of Object.keys(DEFAULT_BODIES)) store.removeItem(endpoint + '-model');
+}
+
+function splitDraft(box) {
+  box.checked = false;
+  byId('forget_copy').hidden = false;
+  storageStatus('Draft differs from the saved copy. Check Save to replace it, or forget the saved copy.');
 }
 
 function restoreBody() {
   const area = document.querySelector('#main-form textarea[name="body"]');
-  if (!area) return;
-  const endpoint = currentEndpoint();
-  const draft = saved(store => store.getItem(endpoint + '-model'));
-  area.value = draft ?? JSON.stringify(DEFAULT_BODIES[endpoint] || {}, null, 2);
-  area.dataset.edited = 'false';
+  const box = byId('remember_body');
+  const key = draftKey();
+  const draft = area && key ? saved(store => store.getItem(key)) : null;
+  box.disabled = !area || !key;
+  storedDraft = draft;
+  box.checked = draft !== null;
+  byId('forget_copy').hidden = true;
+  if (draft !== null && tabDrafts.has(key) && tabDrafts.get(key) !== draft) splitDraft(box);
+  if (area) {
+    const example = DEFAULT_BODIES[currentEndpoint()] || {};
+    area.value = tabDrafts.get(key) ?? draft ?? JSON.stringify(example, null, 2);
+  }
+}
+
+function persistBody(explicit) {
+  const box = byId('remember_body');
+  const area = document.querySelector('#main-form textarea[name="body"]');
+  const key = draftKey();
+  if (!area || !key || !templateReady || !area.isConnected) return;
+  tabDrafts.set(key, area.value);
+  if (!explicit && !box.checked) return;
+  const ok = saved(store => {
+    const current = store.getItem(key);
+    if (current !== storedDraft) {
+      storedDraft = current;
+      if (current !== null) {
+        splitDraft(box);
+        return true;
+      }
+      box.checked = false;
+      storageStatus('Draft removed in another tab.');
+    } else if (!box.checked) {
+      store.removeItem(key);
+      storedDraft = null;
+      storageStatus('Saved draft removed. The current text stays in this tab.');
+    } else {
+      store.setItem(key, area.value);
+      storedDraft = area.value;
+      storageStatus('Draft saved on this browser for this destination and operation.');
+    }
+    byId('forget_copy').hidden = true;
+    return true;
+  });
+  if (!ok) {
+    // A previous copy may survive a quota failure or a denied removal.
+    storedDraft = saved(store => store.getItem(key), storedDraft);
+    box.checked = storedDraft !== null;
+    byId('forget_copy').hidden = storedDraft === null;
+  }
+}
+
+function clearResponse() {
+  const panel = byId('response');
+  if (panel) panel.textContent = '';
+  document.querySelector('#main-form .btn-copy')?.classList.remove('visible');
+}
+
+function updateDestination() {
+  const base = buildBaseUrl();
+  byId('destination_error').hidden = Boolean(base);
+  if (loadedBase !== base) {
+    loadedBase = base;
+    tabDrafts.clear();
+    clearResponse();
+    byId('token').value = '';
+    byId('response_id').value = '';
+    storageStatus('');
+    if (templateReady) restoreBody();
+  }
+  updateRequestUrl();
 }
 
 function clearForms() {
   if (sending) return;
   const cleared = saved(store => {
-    for (const key of ['host', 'port', 'tls']) store.removeItem(key);
-    for (const endpoint of Object.keys(DEFAULT_BODIES)) store.removeItem(endpoint + '-model');
+    for (const key of CONFIG_FIELDS) store.removeItem(key);
+    removeLegacy(store);
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
+    for (const key of keys) {
+      if (key?.startsWith(DRAFT_PREFIX)) store.removeItem(key);
+    }
     return true;
   });
-  if (!cleared) return;
-  document.getElementById('token').value = '';
-  document.getElementById('response_id').value = '';
+  clearResponse();
+  tabDrafts.clear();
+  byId('token').value = '';
+  byId('response_id').value = '';
+  byId('legacy_content').textContent = '';
+  updateRequestUrl();
+  if (!cleared) {
+    const area = document.querySelector('#main-form textarea[name="body"]');
+    if (area) area.value = JSON.stringify(DEFAULT_BODIES[currentEndpoint()] || {}, null, 2);
+    return;
+  }
   loadSettings();
-  restoreBody();
+  showLegacy();
+  if (templateReady) restoreBody();
   updateRequestUrl();
   storageStatus('Saved forms cleared.');
 }
 
 function bindTemplateInputs() {
-  document.querySelectorAll('#main-form textarea[name="body"]').forEach(textarea => {
-    const key = currentEndpoint() + '-model';
-    textarea.addEventListener('input', () => { textarea.dataset.edited = 'true'; });
-    textarea.addEventListener('blur', () => {
-      if (textarea.dataset.edited === 'true' && textarea.isConnected) {
-        saved(store => {
-          store.setItem(key, textarea.value);
-          textarea.dataset.edited = 'false';
-          storageStatus('');
-        });
-      }
-    });
+  const seq = selectionSeq;
+  const area = document.querySelector('#main-form textarea[name="body"]');
+  area?.addEventListener('input', () => {
+    if (seq === selectionSeq) persistBody(false);
   });
 
   const copyBtn = document.querySelector('#main-form .btn-copy');
@@ -190,7 +316,7 @@ async function loadTemplate(path, seq) {
     return true;
   } catch (err) {
     if (err.name === 'AbortError' || seq !== selectionSeq) return false;
-    mainForm.innerHTML = `<div class="error">Unable to load the request template (${err.message}).</div>`;
+    mainForm.textContent = 'Unable to load the request template. Select an operation to retry.';
     return false;
   } finally {
     if (pendingLoad === controller) pendingLoad = null;
@@ -205,6 +331,8 @@ async function selectEndpoint(btn) {
   if (sending) return;
 
   const seq = ++selectionSeq;
+  const message = byId('storage_status').textContent;
+  if (message?.startsWith('Draft ') || message?.startsWith('Saved draft ')) storageStatus('');
 
   document.querySelectorAll('.endpoint-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
@@ -215,12 +343,18 @@ async function selectEndpoint(btn) {
   // Block Send and realign the URL synchronously: no window in which the
   // displayed request and the submitted one can disagree.
   setTemplateReady(false);
-  updateRequestUrl();
+  byId('main-form').innerHTML = '';
+  storedDraft = null;
+  byId('forget_copy').hidden = true;
+  byId('remember_body').disabled = true;
+  byId('remember_body').checked = false;
+  updateDestination();
 
   const loaded = await loadTemplate(btn.getAttribute('data-template'), seq);
   if (seq !== selectionSeq) return;
 
   if (loaded) {
+    updateDestination();
     restoreBody();
     bindTemplateInputs();
     setTemplateReady(true);
@@ -229,11 +363,20 @@ async function selectEndpoint(btn) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('host').value = DEFAULT_CONFIG.host;
-  document.getElementById('port').value = DEFAULT_CONFIG.port;
-  document.getElementById('tls').checked = DEFAULT_CONFIG.tls;
   loadSettings();
-  document.getElementById('clear_forms').addEventListener('click', clearForms);
+  showLegacy();
+  byId('server-config').addEventListener('submit', event => event.preventDefault());
+  byId('clear_forms').addEventListener('click', clearForms);
+  byId('remember_body').addEventListener('change', () => persistBody(true));
+  byId('forget_copy').addEventListener('click', () => {
+    byId('remember_body').checked = false;
+    persistBody(true);
+  });
+  byId('review_legacy').addEventListener('click', () => showLegacy(byId('legacy_content').hidden));
+  byId('delete_legacy').addEventListener('click', () => {
+    saved(removeLegacy);
+    showLegacy();
+  });
 
   const idInput = document.getElementById('response_id');
   if (idInput) idInput.addEventListener('input', updateRequestUrl);
@@ -242,12 +385,15 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => selectEndpoint(btn));
   });
 
-  document.querySelectorAll('#server-config input').forEach(input => {
-    input.addEventListener('change', () => {
-      updateRequestUrl();
-      if (input.id !== 'token') saveSettings();
+  for (const id of CONFIG_FIELDS) {
+    byId(id).addEventListener('input', updateDestination);
+    byId(id).addEventListener('change', () => {
+      updateDestination();
+      saveSettings();
     });
-  });
+  }
+  byId('token').addEventListener('input', updateRequestUrl);
+  byId('token').addEventListener('change', updateRequestUrl);
 
   const sendBtn = document.getElementById('send_btn');
 
@@ -256,6 +402,7 @@ document.addEventListener('DOMContentLoaded', () => {
   sendBtn.addEventListener('htmx:config:request', evt => {
     if (!canSend()) {
       evt.preventDefault();
+      updateDestination();
       return;
     }
     updateRequestUrl();
@@ -267,6 +414,7 @@ document.addEventListener('DOMContentLoaded', () => {
   sendBtn.addEventListener('htmx:before:request', evt => {
     if (!canSend()) {
       evt.preventDefault();
+      updateDestination();
       return;
     }
     setSending(true);

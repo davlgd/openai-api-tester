@@ -706,3 +706,17 @@ input:focus, textarea:focus {
     flex-direction: column;
   }
 }
+
+#legacy_content {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+#destination_error {
+  color: var(--color-error, #f8a69c);
+  font-size: 0.875rem;
+  margin: 0;
+}
