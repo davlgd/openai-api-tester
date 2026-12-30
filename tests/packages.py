@@ -120,6 +120,17 @@ def offline(label, command, folder):
     preview = json.loads(run("report", str(raw), "--json", "--save", str(shared), expected=1))
     assert preview["markdown"].encode() == (shared / "report.md").read_bytes()
     assert preview["case"] == json.loads((shared / "case.json").read_bytes())
+    control = run("sample", "control")
+    difference = json.loads(run("compare", "-", str(raw), "--json", expected=1, data=control))
+    assert difference["first_difference"]["kind"] == "index.collision"
+    assert difference["first_difference"]["right"]["event"] == 4
+    chat = run("sample", "chat")
+    flags = ("--json", "--profile", "chat-sse/1")
+    assert json.loads(run("rules", *flags))["ruleset"] == "chat/1"
+    assert json.loads(run("inspect", "-", *flags, data=chat))["outcome"] == "pass"
+    assert b"unsupported" in run("inspect", "-", "--json", expected=4, data=chat)
+    raw.write_bytes(chat)
+    assert json.loads(run("compare", str(raw), "-", *flags, data=chat))["wire"] == "equal"
     raw.unlink()
     assert json.loads(run("replay", str(shared / "case.json"), "--json"))["outcome"] == "pass"
     assert b"index.collision" in run("rules", "index.collision")
