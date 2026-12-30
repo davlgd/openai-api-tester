@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### Fixed
+
+- Stop at event stream headers and distinguish empty bodies, malformed JSON and upstream errors in the response panel.
+- Limit reads by elapsed time and size, release idle connections when the browser leaves and mark truncated errors.
+- Keep request URLs, private values and error bodies out of the tester’s diagnostic logs.
+
+### Added
+
+- Clear saved forms without affecting unrelated browser storage. The next minor release will ask before saving request bodies.
+- Set `OAT_LOCAL_PORT` for a loopback-only server.
+- Exercise all seven operations, delayed form changes and clean installs from both package formats in CI.
+
 ## [0.2.0] - 2026-09-13
 
 ### Added
@@ -63,7 +77,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/davlgd/openai-api-tester/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/davlgd/openai-api-tester/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/davlgd/openai-api-tester/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/davlgd/openai-api-tester/compare/v0.1.3...v0.1.4
