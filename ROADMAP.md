@@ -10,7 +10,7 @@ Our goal is to take a failure like this from a private recording to a small, sha
 
 [Offline inspection](docs/offline.md) · [Local timeline](docs/sharing.md) · [Comparison](docs/compare.md) · [Regression tests](docs/verify.md) · [Live checks](docs/live.md) · [Sessions](docs/sessions.md) · [Qualification](docs/qualification.md)
 
-The 0.9.0 [candidate formats](docs/formats.md) are ready to try. Independent trials remain open. Each demonstration below describes the evidence needed to judge a milestone.
+The [candidate formats](docs/formats.md) are ready to try with 0.9.1. Independent trials remain open. Each demonstration below describes the evidence needed to judge a milestone.
 
 | Target | What to try |
 | --- | --- |

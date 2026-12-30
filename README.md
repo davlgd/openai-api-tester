@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.1). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.9.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.9.1-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -57,6 +57,10 @@ Inspect a sequence of turns offline. [Run the session example](https://github.co
 For local use, set `OAT_LOCAL_PORT` to an available port such as `9000` before running `openai-api-tester` without arguments. Open `http://127.0.0.1:9000`, set the destination, select an operation and review the request before sending. Change the URL if you chose a different port.
 
 With `OAT_LOCAL_PORT` set, the ordinary web tester listens on IPv4 loopback only. In development this also turns off automatic reload. With the variable unset, the ordinary launcher listens on all IPv4 interfaces. See [deployment and access](#deploy-the-web-tester) before sharing an instance.
+
+For a POST request, **Send** validates the JSON and transmits the submitted text as UTF-8, preserving decimal digits. An empty field sends no body. The text `null` sends the JSON value `null`. [Send and capture](https://github.com/davlgd/openai-api-tester/blob/main/docs/sharing.md#capture-a-response-you-request) rebuilds the object to set capture options and can round long decimals.
+
+Submit each form field only once. The tester rejects duplicate JSON keys and unpaired Unicode surrogates in keys, including in nested objects and successful JSON responses. Request values must also contain valid Unicode. The response panel can display an unpaired surrogate in a string value as an escape.
 
 ### Saved forms
 
@@ -144,7 +148,7 @@ When verification is enabled, the server selects the first configured source in 
 3. `SSL_CERT_DIR`
 4. The default certificate bundle distributed with the client dependencies
 
-A certificate directory needs hashed links. Prepare the directory with `openssl rehash /path/to/certs`. An unreadable certificate, a missing key or an encrypted key can prevent the request. The response panel explains configuration errors.
+A certificate directory needs hashed links. Prepare the directory with `openssl rehash /path/to/certs`. When the server selects `SSL_CERT_DIR`, it must be able to identify at least one directory in the path list. A missing or inaccessible entry does not prevent it from checking later entries. An unreadable certificate, a missing key or an encrypted key can prevent the request. The response panel names the affected setting without exposing server paths.
 
 **All visitors use the instance’s TLS identity.** Anyone with access can choose the destination of an `/api-call` request. Configure a client certificate only when you control access to the instance and trust its users.
 
