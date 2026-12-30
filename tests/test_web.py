@@ -119,6 +119,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             result = await self.submit()
             self.assertIn("proxy address", result)
             self.assertNotIn("proxy.invalid", result)
+            del os.environ["HTTPS_PROXY"]
+            os.environ["ALL_PROXY"] = "socks5://127.0.0.1:1080"
+            with patch.dict("sys.modules", {"socksio": None}):
+                self.assertIn("not installed", await self.submit())
             stream.assert_not_called()
 
     async def test_transport_advice(self):
@@ -126,6 +130,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                                  (httpx.LocalProtocolError, "Invalid request"),
                                  (httpx.ReadError, "may have been processed"),
                                  (httpx.RemoteProtocolError, "may have been processed"),
+                                 (ImportError, "proxy scheme"),
                                  (httpx.ProxyError, "access to the destination"),
                                  (httpx.ConnectError, "proxy address")]:
             def fail():

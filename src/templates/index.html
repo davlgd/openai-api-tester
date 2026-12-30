@@ -20,10 +20,10 @@
   <link rel="stylesheet" href="/static/css/main.css?v={{ asset_version }}">
   <meta name="htmx-config" content='{"defaultTimeout": 95000}'>
   <script src="/static/js/htmx.min.js?v={{ asset_version }}"></script>
-  <style></style>
+  {% if local %}<link rel="stylesheet" href="/static/css/capture.css?v={{ asset_version }}">{% endif %}
 </head>
 
-<body>
+<body{% if local %} data-session="local"{% endif %}>
   <div class="container">
     <div class="sidebar">
       <h2>Server Configuration</h2>
@@ -101,7 +101,8 @@
     </div>
 
     <main class="main">
-      <form class="request-form" id="requestForm">
+      {% if local %}{% include "partials/capture.html" %}{% endif %}
+      <form class="request-form" id="requestForm" autocomplete="off">
         <div class="url-bar">
           <div class="field">
             <div class="col-header">

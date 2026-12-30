@@ -25,11 +25,12 @@ function element(attrs = {}) {
   };
 }
 
-function fixture({ blocked = false, faults = {}, initial = {} } = {}) {
+function fixture({ local = false, blocked = false, faults = {}, initial = {} } = {}) {
   const store = new Map(Object.entries(initial));
   const buttons = [
     ['/v1/chat/completions', 'POST'], ['/v1/embeddings', 'POST'],
     ['/v1/responses/{response_id}', 'GET'], ['/v1/responses/{response_id}', 'DELETE'],
+    ['/v1/responses', 'POST'],
   ].map(([route, method]) => element({ 'data-endpoint': route, 'data-method': method }));
   const inputs = {};
   const field = id => (inputs[id] ??= Object.assign(element(), { id }));
@@ -44,10 +45,12 @@ function fixture({ blocked = false, faults = {}, initial = {} } = {}) {
     },
   });
   const doc = Object.assign(element(), {
+    body: { dataset: { session: local ? 'local' : 'ordinary' } },
     getElementById: field,
     querySelector(selector) {
       if (selector.includes('textarea')) return area;
       if (selector.includes('.btn-copy')) return field('copy');
+      if (selector.includes('data-endpoint="/v1/responses"')) return buttons[4];
       if (selector.includes('active')) return buttons.find(b => b.classList.contains('active'));
       if (selector.includes('chat/completions')) return buttons[0];
       return null;
@@ -88,7 +91,10 @@ function fixture({ blocked = false, faults = {}, initial = {} } = {}) {
       return new Promise(resolve => loads.push(html => resolve({ ok: true, text: async () => html })));
     },
   });
-  vm.runInContext(source, ctx);
+  const code = local
+    ? source.replace("import('./capture.js')", "Promise.resolve({ bindCapture() {} })")
+    : source;
+  vm.runInContext(code, ctx);
   doc.emit('DOMContentLoaded');
   return {
     field, buttons, store, area: () => area,
@@ -400,9 +406,10 @@ test('a failed replacement or removal keeps the saved copy visible and removable
   assert.equal(store.get(draftKeys(store)[0]), 'small');
   faults.remove = true;
   change(field, 'remember_body', false);
-  assert.equal(field('remember_body').checked, true);
+  assert.equal(field('remember_body').checked, false);
+  assert.equal(field('forget_copy').hidden, false);
   faults.remove = false;
-  change(field, 'remember_body', false);
+  field('forget_copy').emit('click');
   assert.equal(field('remember_body').checked, false);
   assert.equal(draftKeys(store).length, 0);
   change(field, 'remember_body', true);
@@ -490,4 +497,124 @@ test('a destination change invalidates the response ID for a pending DELETE', as
   change(field, 'host', 'other.invalid');
   assert.equal(field('response_id').value, '');
   assert.equal(field('send_btn').disabled, true);
+});
+
+test('local capture ignores all saved settings and clears the in-memory session', async () => {
+  const saved = { host: 'stored.invalid', '/v1/responses-model': 'private' };
+  const { field, area, store, buttons, finish } = fixture({ local: true, initial: saved });
+  await finish(0);
+  assert.equal(field('host').value, 'example.com');
+  assert.equal(field('start_capture').disabled, false);
+  assert.equal(JSON.parse(area().value).store, false);
+  assert.deepEqual(JSON.parse(area().value).tools, []);
+  change(field, 'host', 'new.invalid');
+  change(field, 'token', 'secret');
+  area().value = 'for this session';
+  area().emit('input');
+  buttons[0].emit('click');
+  await finish(1);
+  assert.equal(field('start_capture').disabled, true);
+  field('clear_session').emit('click');
+  assert.equal(field('token').value, '');
+  buttons[4].emit('click');
+  await finish(2);
+  assert.equal(field('host').value, 'example.com');
+  assert.notEqual(area().value, 'for this session');
+  area().value = 'private draft at default destination';
+  area().emit('input');
+  buttons[0].emit('click');
+  await finish(3);
+  field('clear_session').emit('click');
+  buttons[4].emit('click');
+  await finish(4);
+  assert.equal(field('host').value, 'example.com');
+  assert.notEqual(area().value, 'private draft at default destination');
+  assert.equal(JSON.parse(area().value).store, false);
+  assert.deepEqual(Object.fromEntries(store), saved);
+});
+
+test('forgetting another copy never opts in on a failed removal', async () => {
+  const faults = {};
+  const { field, area, store, finish } = fixture({ faults });
+  await finish(0);
+  area().value = 'visible';
+  change(field, 'remember_body', true);
+  const [key] = draftKeys(store);
+  store.set(key, 'other');
+  area().emit('input');
+  faults.remove = true;
+  field('forget_copy').emit('click');
+  assert.equal(field('remember_body').checked, false);
+  assert.equal(field('forget_copy').hidden, false);
+  faults.remove = false;
+  area().value = 'private';
+  area().emit('input');
+  assert.equal(store.get(key), 'other');
+  field('forget_copy').emit('click');
+  assert.equal(store.has(key), false);
+});
+
+test('explicit save accepts an identical copy and a copy removed elsewhere', async () => {
+  const { field, area, store, finish } = fixture();
+  await finish(0);
+  area().value = 'new';
+  change(field, 'remember_body', true);
+  const [key] = draftKeys(store);
+  change(field, 'remember_body', false);
+  store.set(key, 'new');
+  change(field, 'remember_body', true);
+  assert.equal(field('remember_body').checked, true);
+  store.set(key, 'other');
+  area().emit('input');
+  store.delete(key);
+  change(field, 'remember_body', true);
+  assert.equal(field('remember_body').checked, true);
+  assert.equal(store.get(key), 'new');
+});
+
+test('a reload restores a draft only at its full saved destination', async () => {
+  const first = fixture();
+  await first.finish(0);
+  change(first.field, 'tls', true);
+  change(first.field, 'base_path', '/gateway');
+  first.area().value = 'saved at this path';
+  change(first.field, 'remember_body', true);
+  const second = fixture({ initial: Object.fromEntries(first.store) });
+  await second.finish(0);
+  assert.equal(second.field('actual_url').value, 'https://example.com:11434/gateway/v1/chat/completions');
+  assert.equal(second.area().value, 'saved at this path');
+  assert.equal(second.field('remember_body').checked, true);
+});
+
+test('failed clear and failed opt-out keep saving off across operation changes', async () => {
+  for (const all of [true, false]) {
+    const faults = {};
+    const { field, area, store, buttons, finish } = fixture({ faults });
+    await finish(0);
+    area().value = 'old';
+    change(field, 'remember_body', true);
+    const [key] = draftKeys(store);
+    faults.remove = true;
+    if (all) field('clear_forms').emit('click');
+    else change(field, 'remember_body', false);
+    faults.remove = false;
+    assert.equal(field('remember_body').checked, false);
+    area().value = 'private';
+    area().emit('input');
+    assert.equal(store.get(key), 'old');
+    buttons[1].emit('click');
+    await finish(1);
+    buttons[0].emit('click');
+    await finish(2);
+    assert.equal(field('remember_body').checked, false);
+    assert.equal(field('forget_copy').hidden, false);
+    area().emit('input');
+    assert.equal(store.get(key), 'old');
+    change(field, 'remember_body', true);
+    assert.equal(store.get(key), 'private');
+    assert.equal(field('remember_body').checked, true);
+    buttons[0].emit('click');
+    await finish(3);
+    assert.equal(field('remember_body').checked, true);
+  }
 });
