@@ -87,6 +87,14 @@ def document(raw: bytes) -> dict:
     return data
 
 
+def remove_created(path, created):
+    try:
+        if os.path.samestat(created, os.stat(path, follow_symlinks=False)):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
 def local_name(name: str) -> bool:
     # Both separators can form a network path on Windows.
     normalized = name.replace("\\", "/")

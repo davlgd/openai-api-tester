@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Run inspection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "operation",
+    "analyzer",
+    "outcome",
+    "profile",
+    "ruleset",
+    "point",
+    "scenarios",
+    "limits",
+    "stop",
+    "elapsed_ms",
+    "attempts",
+    "remaining"
+  ],
+  "properties": {
+    "schema": {"const":"oat.live/1"},
+    "operation": {"const":"live"},
+    "analyzer": {"type":"string","pattern":"^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "outcome": {"enum":["pass","fail","error","inconclusive","unsupported","cancelled"]},
+    "profile": {"const":"responses-sse/1"},
+    "ruleset": {"const":"responses/1"},
+    "point": {"const":"client-input"},
+    "scenarios": {"type":"array","items":{"$ref":"#/$defs/scenario"},"minItems":1,"maxItems":8,"uniqueItems":true},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests","bytes","tokens","seconds","redirects","retries"],
+      "properties": {
+        "requests": {"type":"integer","minimum":0,"maximum":24},
+        "bytes": {"type":"integer","minimum":0,"maximum":2097152},
+        "tokens": {"type":"integer","minimum":16,"maximum":1024},
+        "seconds": {"type":"integer","minimum":1,"maximum":120},
+        "redirects": {"type":"integer","minimum":0,"maximum":1},
+        "retries": {"type":"integer","minimum":0,"maximum":2}
+      }
+    },
+    "stop": {"enum":["complete","deadline","cancelled","request_budget","byte_budget","access_denied"]},
+    "elapsed_ms": {"type":"integer","minimum":0,"maximum":9007199254740991},
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number","scenario","http","status","stop","bytes","inspection"],
+        "properties": {
+          "number": {"type":"integer","minimum":1,"maximum":24},
+          "scenario": {"$ref":"#/$defs/scenario"},
+          "http": {"oneOf":[{"type":"null"}, {"type":"integer","minimum":100,"maximum":599}]},
+          "status": {"type":"string","minLength":1},
+          "stop": {"$ref":"#/$defs/end"},
+          "bytes": {"type":"integer","minimum":0,"maximum":2097152},
+          "inspection": {
+            "oneOf": [
+              {"type":"null"},
+              {
+                "type": "object",
+                "description": "Full inspection conforming to report-v1.json.",
+                "required": ["schema","operation","profile","ruleset","outcome","gaps","finding"],
+                "properties": {
+                  "schema": {"const":"oat.report/1"},
+                  "operation": {"const":"inspect"},
+                  "profile": {"const":"responses-sse/1"},
+                  "ruleset": {"const":"responses/1"}
+                }
+              }
+            ]
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 24
+    },
+    "remaining": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests","bytes","milliseconds"],
+      "properties": {
+        "requests": {"type":"integer","minimum":0,"maximum":24},
+        "bytes": {"type":"integer","minimum":0,"maximum":2097152},
+        "milliseconds": {"type":"integer","minimum":0,"maximum":120000}
+      }
+    }
+  },
+  "$defs": {
+    "scenario": {"enum":["models","basic","stream","tool","tool-stream","tool-result","structured","error"]},
+    "end": {
+      "enum": [
+        "complete",
+        "transport",
+        "unexpected_encoding",
+        "redirect",
+        "blocked_redirect",
+        "retry",
+        "deadline",
+        "cancelled",
+        "byte_budget"
+      ]
+    }
+  }
+}
