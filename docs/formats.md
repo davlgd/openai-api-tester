@@ -6,7 +6,7 @@ Start with the question your test must answer. To reproduce a known failure, sen
 
 ## Choose a contract
 
-**Candidate status.** These contracts describe the formats exercised with 0.9.1. Pin the schema, protocol profile and rule set separately. The `analyzer` field identifies the program that produced an artifact.
+**Candidate status.** These contracts describe the formats exercised with 0.9.2. Pin the schema, protocol profile and rule set separately. The `analyzer` field identifies the program that produced an artifact.
 
 **To reproduce a verdict, pin the analyzer version too.** Corrections to the implementation of a candidate rule can change a result between releases. For example, under `responses/1`, 0.9.0 could pass a complete stream where a reasoning item received `response.output_text.delta`. With the same input, 0.9.1 reports `item.reference` and exits 1. Check the [release notes](../CHANGELOG.md) and rerun your cases before upgrading.
 

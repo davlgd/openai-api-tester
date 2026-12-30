@@ -1,6 +1,6 @@
 # How well does the tester distinguish a conflict from a gap?
 
-**Evidence set `evidence-15-c`** contains 15 synthetic failure patterns. Each has a valid control and a variant with insufficient evidence. No external incident was verified for inclusion. These results measure the specified examples only.
+**Evidence set `evidence-15-d`** contains 15 synthetic failure patterns. Each has a valid control and a variant with insufficient evidence. No external incident was verified for inclusion. These results measure the specified examples only.
 
 [Cases](#what-is-in-the-set) · [Results](#read-the-results) · [Reproduce](#repeat-the-measurement) · [Resource limits](#time-memory-and-limits) · [Platforms](#platform-coverage)
 
@@ -51,7 +51,7 @@ The expected outcome is fixed before scoring. A failure detected for the wrong r
 
 Stream reports must preserve the frame count and observation point supplied by the case. Each session carries a point per event. The test suite also validates the 45 reports against their schemas. The all-inconclusive baseline demonstrates why a low false-alarm count alone is insufficient.
 
-| Metric | Analyzer 0.9.1 | Always inconclusive |
+| Metric | Analyzer 0.9.2 | Always inconclusive |
 | --- | ---: | ---: |
 | Expected failures detected | 15 / 15 | 0 / 15 |
 | Failures missed, including abstentions | 0 / 15 | 15 / 15 |
@@ -95,17 +95,17 @@ To try an edited case, [convert a separate copy to SSE](formats.md#try-a-frames-
 
 The profile and rule set pairs are `responses-sse/1` with `responses/1`, `chat-sse/1` with `chat/1` and `agent-session/1` with `session/1`. The [candidate formats](formats.md) describe their scope. The event data files use one JSON object per frame. The runner encodes compact ASCII JSON after `data: ` and appends two line feeds. A string end marker is emitted literally. The session inputs are ordinary JSON documents.
 
-**Set integrity.** The 0.9.1 manifest changes only the set name and target version from [the 0.9.0 manifest](https://github.com/davlgd/openai-api-tester/blob/v0.9.0/examples/qualification/manifest.json). All 37 other files and all 45 expectations are unchanged.
+**Set integrity.** The 0.9.2 manifest changes only the set name and target version from [the 0.9.1 manifest](https://github.com/davlgd/openai-api-tester/blob/v0.9.1/examples/qualification/manifest.json). All 37 other files and all 45 expectations are unchanged.
 
-Sort the JSON files in the collection by filename. For each file feed the UTF-8 filename, a zero byte, the file bytes with CRLF normalized to LF and another zero byte into one SHA-256 digest. The expected value for `evidence-15-c` is
+Sort the JSON files in the collection by filename. For each file feed the UTF-8 filename, a zero byte, the file bytes with CRLF normalized to LF and another zero byte into one SHA-256 digest. The expected value for `evidence-15-d` is
 
 ```text
-7b8119eefd9b463af76173e62d46c6f9e25d675d2ed22b9f73960a6c0c1a1210
+888da8511b3fa200e88261dfaf01ae59fc0dbbe7b985109b44ff8688d57896df
 ```
 
 ## Time, memory and limits
 
-In a local run with analyzer 0.9.1, the median time to a complete finding was **0.1662 ms**. The slowest failure median was **0.3418 ms**. Peak traced allocations reached **38,613 bytes** across all 45 evaluations.
+In a local run with analyzer 0.9.2, the median time to a complete finding was **0.1603 ms**. The slowest failure median was **0.3291 ms**. Peak traced allocations reached **38,228 bytes** across all 45 evaluations.
 
 Time to a useful finding is measured from the start of in-memory analysis to the first complete result available to the caller. It includes parsing the candidate. It excludes process startup, file reads, decoding the fixture envelope, preparing the trusted definition and formatting the result. Each case has a warm-up, then seven timed runs. The summary gives the median of the 15 per-failure medians and the slowest such median.
 
@@ -125,6 +125,6 @@ The byte checks use comments to isolate the size limits. Separate cases exercise
 
 The local measurement used macOS 27.3.1 (arm64), Python 3.12.6 and seven timed runs per case. The three delivery targets are Linux on x86-64, macOS on ARM64 and Windows on x86-64. Exact runner and interpreter versions accompany the released results.
 
-For each platform the package job creates two clean environments, installs the wheel and source archive separately, checks offline commands with sockets blocked and repeats the frozen set using each installed analyzer. The same job also tests ordinary and local web startup. The [release notes](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.1) link the platform jobs for the reviewed source.
+For each platform the package job creates two clean environments, installs the wheel and source archive separately, checks offline commands with sockets blocked and repeats the frozen set using each installed analyzer. The same job also tests ordinary and local web startup. The [release notes](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.2) link the platform jobs for the reviewed source.
 
 The release notes also report separate local wheel checks on additional interpreters. Those runs use the same cases. They do not establish support for other dependency combinations. Treat unlisted systems, interpreter versions and architectures as untested. The [independent contributor and maintainer trials](formats.md#independent-trials) are tracked separately.
