@@ -17,6 +17,7 @@ The second command exits with **1** because it found a conflict. The first lines
 
 ```text
 inspect | fail | 13 events
+responses-sse/1 | responses/1
 index.collision at event 4 …
 Earlier evidence at event 3 …
 ```
@@ -47,7 +48,9 @@ openai-api-tester inspect - --at client-input --json < collision.sse
 - **Capture** records observed boundaries. A dispatched `response.incomplete` records a known ending. A missing terminal leaves the ending unknown. A final event without a blank line remains in `tail` with its byte range and has no event number.
 - **Gaps** list evidence limits. `unevaluated` names checks that still lack evidence. A proven conflict still fails if the stream ends early.
 
-`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. It accepts a fresh index space after a new response starts. A restart during an open response leaves a gap. When sequence numbers are present, a gap suspends fragment reconstruction for the rest of that response. A decrease, or a repeated number introducing an unknown item, makes the response boundary unknown until another response starts. A forward gap can also hide a response boundary. Reusing an earlier slot with an unfamiliar item after such a gap is inconclusive unless the response identity has been confirmed. After numbering starts, an invalid or absent number also leaves the boundary uncertain for that event. A subsequent consecutive number resolves that temporary doubt. A genuine forward jump still needs a confirmed response ID. A repeated number with the current response ID on a progress or terminal event keeps the response identifiable. Direct contradictions between two observed completions still count. Rules compare argument strings exactly. They do not interpret the tool's input, run a tool, validate every event field or predict what a particular client returned.
+`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. A message must expose recognized content parts at item and response completion. A missing `content` array, a delta without a `content_index` or inconsistent part kinds can now leave the inspection inconclusive (exit 3).
+
+The profile accepts a fresh index space after a new response starts. A restart during an open response leaves a gap. When sequence numbers are present, a gap suspends fragment reconstruction for the rest of that response. A decrease, or a repeated number introducing an unknown item, makes the response boundary unknown until another response starts. A forward gap can also hide a response boundary. Reusing an earlier slot with an unfamiliar item after such a gap is inconclusive unless the response identity has been confirmed. A first valid number appearing in the middle of a response can also hide a boundary until the response ID is confirmed. After numbering starts, an invalid or absent number also leaves the boundary uncertain for that event. A subsequent consecutive number resolves that temporary doubt. A genuine forward jump still needs a confirmed response ID. A repeated number with the current response ID on a progress or terminal event keeps the response identifiable. Direct contradictions between two observed completions still count. Rules compare argument strings exactly. They do not interpret the tool's input, run a tool, validate every event field or predict what a particular client returned.
 
 ## Export and replay a case
 
@@ -108,4 +111,4 @@ A report identifies the analyzer, profile and rule set. Its schema describes the
 
 **Bounds per input** are 4 MiB, 256 KiB per SSE event, 10,000 dispatched events, 120,000 JSON nodes and 48 nesting levels. Reading, framing and analysis each have a 10-second budget. Parsing rejects duplicate keys, non-finite numbers, malformed dispatched events and inconsistent event types. A named event without a JSON type leaves an evidence gap. A `[DONE]` marker alone does not establish completion. A structurally valid but unknown event leaves the result inconclusive unless a conflict is already established.
 
-[Preview a report](sharing.md) · [Back to the web tester](../README.md#using-the-web-tester) · [Report a problem](../CONTRIBUTING.md#report-a-problem)
+[Compare two exchanges](compare.md) · [Preview a report](sharing.md) · [Back to the web tester](../README.md#using-the-web-tester) · [Report a problem](../CONTRIBUTING.md#report-a-problem)
