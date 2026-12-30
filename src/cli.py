@@ -9,6 +9,7 @@ import sys
 
 from . import cases, chat, comparison, sharing
 from .chat_samples import chat_wire, chunks
+from . import expectations, verification
 from .diagnostics import EXIT, POINTS, PROFILE, RULES, RULESET, VERSION, analyze
 from .recording import InputError, Unsupported, document, local_name, parse, read_input
 from .samples import SAMPLES, sample_events, wire
@@ -63,6 +64,11 @@ def parser():
         compare.add_argument("--" + side + "-request", metavar="JSON", help="optional request body")
         compare.add_argument("--" + side + "-client", metavar="JSON", help="optional client observation")
     add_output(compare)
+    verify = commands.add_parser("verify", help="check fresh output against a trusted definition",
+                                 allow_abbrev=False)
+    verify.add_argument("input", help="candidate recording file or - for stdin")
+    verify.add_argument("--expect", required=True, metavar="FILE", help="separate trusted test definition")
+    add_output(verify)
     return top
 
 
@@ -133,6 +139,19 @@ def compare_inputs(args):
 
 
 def dispatch(args):
+    if args.command == "verify":
+        if args.expect == "-":
+            raise InputError("Select the trusted definition from a separate local file.")
+        calls = expectations.load(read_input(args.expect))
+        if args.input != "-":
+            if not local_name(args.input):
+                raise InputError("Choose a local candidate file or standard input.")
+            try:
+                if os.path.samefile(args.input, args.expect):
+                    raise InputError("Choose separate test and candidate files.")
+            except OSError:
+                raise InputError("Cannot identify the selected files.") from None
+        return verification.verify(calls, read_input(args.input))
     if args.command == "compare":
         return compare_inputs(args)
     if args.command == "report":
@@ -166,6 +185,8 @@ def dispatch(args):
 
 
 def describe(report):
+    if report.get("operation") == "verify":
+        return verification.describe(report)
     if report.get("operation") == "compare":
         return comparison.describe(report)
     if report.get("operation") == "report":
