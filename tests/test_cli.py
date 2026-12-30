@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from src import cli
+from src.chat_samples import chat_wire, chunks
 from src.samples import sample_events, wire
 
 
@@ -58,6 +59,13 @@ class CommandTests(unittest.TestCase):
             if code == 3:
                 self.assertIn("no terminal", text)
 
+    def test_profile_and_ruleset_in_human_output(self):
+        for profile, ruleset, raw in [("responses-sse/1", "responses/1", wire(sample_events("control"))),
+                                      ("chat-sse/1", "chat/1", chat_wire(chunks()))]:
+            expected = f"{profile} | {ruleset}"
+            self.assertIn(expected, self.invoke(["rules", "--profile", profile], machine=False))
+            self.assertIn(expected, self.invoke(["inspect", PRIVATE, "--profile", profile], raw, machine=False))
+
     def test_rules_and_errors(self):
         self.assertIn("item.reference", self.invoke(["rules"])["rules"])
         self.assertEqual(list(self.invoke(["rules", "index.collision"])["rules"]), ["index.collision"])
@@ -92,6 +100,7 @@ class CommandTests(unittest.TestCase):
         probe = """
 import sys
 from src import cli
+from src.chat_samples import chat_wire, chunks
 try:
     code = cli.main()
 except SystemExit as stop:
