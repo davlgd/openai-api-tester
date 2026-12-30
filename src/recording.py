@@ -138,6 +138,7 @@ class Event:
     end: int
     value: dict
     sentinel: bool = False
+    event_type: str = ""
 
     def position(self):
         return {"event": self.number, "start": self.start, "end": self.end}
@@ -202,7 +203,7 @@ def parse(chunks) -> Recording:
             if (payload != "[DONE]" and event_type and event_type != "message"
                     and isinstance(item.get("type"), str) and item["type"] and event_type != item["type"]):
                 raise InputError("The SSE and JSON event types disagree.")
-            events.append(Event(len(events) + 1, start, pos, item, payload == "[DONE]"))
+            events.append(Event(len(events) + 1, start, pos, item, payload == "[DONE]", event_type))
             data = []
         start = pos
         event_type = ""

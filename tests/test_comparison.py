@@ -80,6 +80,7 @@ class ComparisonTests(unittest.TestCase):
         right = json.loads(json.dumps(self.events).replace("call_B", "call_A"))
         change = c.compare(self.base, response(right))
         self.assertEqual(change["first_difference"]["kind"], "call_linkage")
+        self.assertIn("Earlier openings at events 3 and 3", c.describe(change))
 
     def test_ambiguous_alignment_avoids_guessing_by_event_number(self):
         events = deepcopy(self.events)
@@ -136,6 +137,10 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual([report[side]["outcome"] for side in ("left", "right")], ["fail", "fail"])
         cut = response(sample_events("collision")[:4])
         self.assertEqual(c.compare(cut, cut)["outcome"], "inconclusive")
+        text = c.describe(c.compare(cut, cut))
+        self.assertIn("Gaps · no_terminal", text)
+        for side in ("left", "right"):
+            self.assertIn(f"{side} | responses-sse/1 · responses/1", text)
         gap = sample_events("collision")
         del gap[0]["sequence_number"]
         item = response(gap)
@@ -194,6 +199,18 @@ class ComparisonTests(unittest.TestCase):
             first = c.compare(a, b)["first_difference"]
             self.assertEqual(first["kind"], "item_count")
             self.assertEqual({first[side]["event"] for side in ("left", "right")}, {4, 8})
+
+    def test_unknown_method_or_outcome_prevents_client_agreement(self):
+        for fields, expected in [({"method": "unknown", "observed": {}}, "incomparable_methods"),
+                                 ({"outcome": "unknown"}, "partial")]:
+            item = {**self.client, **fields}
+            result = c.compare(self.base, self.base, clients=(item, item))
+            self.assertEqual(result["clients"]["status"], expected)
+            self.assertEqual(result["outcome"], "inconclusive")
+            if expected == "partial":
+                self.assertIn("outcome", result["clients"]["unobserved"])
+        with self.assertRaises(Unsupported):
+            c.compare(self.base, self.base, clients=({**self.client, "method": "future"}, None))
 
     def test_different_client_results_same_input(self):
         right = deepcopy(self.client)
@@ -436,6 +453,38 @@ class ComparisonTests(unittest.TestCase):
         self.assert_difference(original, response(rows), "index.collision", 5, 5)
         final["content"] = [{"type": "future"}]
         self.assert_difference(original, response(rows), "index.collision", 5, 5)
+
+    def test_late_gaps_preserve_known_differences_in_both_profiles(self):
+        first = {"id": "m", "type": "message", "content": []}
+        second = {**first, "id": "n"}
+        part = {"type": "output_text", "text": "words"}
+        complete = {**first, "content": [part]}
+        rows = [*self.events[:2],
+                {"type": "response.output_item.added", "output_index": 0, "item": first},
+                {"type": "response.content_part.added", "output_index": 0, "item_id": "m",
+                 "content_index": 0, "part": part},
+                {"type": "response.output_item.done", "output_index": 0, "item": complete},
+                {"type": "response.output_item.added", "output_index": 1, "item": second},
+                {"type": "response.output_item.done", "output_index": 1, "item": second},
+                {"type": "response.completed",
+                 "response": {"id": "demo", "status": "completed", "output": [complete, second]}}]
+        for n, row in enumerate(rows):
+            row["sequence_number"] = n
+        good = response(rows)
+        part.update(type="refusal", refusal=part.pop("text"))
+        rows[5]["output_index"] = 0
+        rows[-1]["response"]["output"][0] = {"id": "m", "type": "message"}
+        self.assert_difference(good, response(rows), "output_kind", 4, 4)
+
+        rows = chunks()[:-1] + chunks()[:-1]
+        for event in rows[3:]:
+            event["choices"][0]["index"] = 1
+        good = c.inspect(chat_wire(rows), chat.PROFILE, "client-input")
+        rows[1]["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"] = "{}"
+        rows[4]["choices"][0]["delta"]["tool_calls"][0]["id"] = "other"
+        rows.append({**rows[0], "choices": [{"index": 0, "delta": None}]})
+        bad = c.inspect(chat_wire(rows), chat.PROFILE, "client-input")
+        self.assert_difference(good, bad, "arguments", 2, 2)
 
     def test_finish_reason_before_a_later_chat_conflict(self):
         rows = chunks()[:-1] + chunks()[:-1]

@@ -131,6 +131,9 @@ class Chat:
         slot = row["index"]
         new = slot not in self.choices
         choice = self.choices.setdefault(slot, Choice(event))
+        if choice.finish:
+            self.conflict("chat.finish", choice.finish, event)
+            return
         if row.keys() - {"index", "delta", "finish_reason", "logprobs"}:
             choice.outputs_known = choice.calls_known = False
             self.gap("unknown_choice_shape")
@@ -153,9 +156,6 @@ class Chat:
                 self.gap("unobserved_choice_start")
             elif event.number == 1:
                 self.opening = True
-        if choice.finish:
-            self.conflict("chat.finish", choice.finish, event)
-            return
         for key in ("content", "refusal"):
             if isinstance(delta.get(key), str) and delta[key]:
                 choice.outputs.setdefault(key, event)
@@ -185,6 +185,8 @@ class Chat:
         kind = data.get("type")
         if isinstance(kind, str) and kind.startswith("response."):
             raise Unsupported("Responses events require responses-sse/1.")
+        if event.event_type not in ("", "message"):
+            self.gap("named_chat_event")
         if self.done:
             self.conflict("chat.boundary", self.done, event)
             return

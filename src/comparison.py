@@ -85,9 +85,12 @@ def choice_ids(state):
 
 
 def message_changes(left, right):
-    if not left.outputs_known or not right.outputs_known:
-        return
-    for i in sorted(set(left.outputs) | set(right.outputs)):
+    # A missing part is meaningful only with full coverage. A later gap
+    # cannot undo a directly observed change on an earlier shared part.
+    slots = left.outputs.keys() & right.outputs.keys()
+    if left.outputs_known and right.outputs_known:
+        slots = left.outputs.keys() | right.outputs.keys()
+    for i in sorted(slots):
         first, le = left.outputs.get(i, (None, left.closed))
         second, re = right.outputs.get(i, (None, right.closed))
         if first != second and le and re:
