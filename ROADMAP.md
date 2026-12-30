@@ -8,7 +8,7 @@ Our goal is to take a failure like this from a private recording to a small, sha
 
 ## Milestones
 
-The [offline guide](docs/offline.md) covers the released commands through 0.3.0. Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
+The [offline guide](docs/offline.md) and [local timeline](docs/sharing.md) cover the released commands through 0.4.0. Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
 
 | Target | What you will be able to do |
 | --- | --- |
@@ -41,7 +41,7 @@ Make saving request bodies opt-in per destination and operation. Never assign an
 
 Show a local request as a timeline of events and argument fragments. Keep raw file import out of the default server. Build a Markdown report and a smaller synthetic case from approved fields. Offer only a structural summary if the smaller example loses the evidence.
 
-**Demonstration.** A second person receives only the case and reproduces the same finding offline. Both interfaces agree. Try the case against a small converter before expanding protocol coverage.
+**Demonstration.** A second person receives only the case and reproduces the same finding offline. This [independent trial is pending](docs/handoff.md). Both interfaces agree. Try the case against a small converter before expanding protocol coverage.
 
 ## From a difference to a verified fix
 

@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.3.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.4.0). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.3.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.4.0-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -24,6 +24,10 @@ openai-api-tester inspect collision.sse --at client-input
 
 The sample exits with **1**. Event 4 assigns a second item to the index first claimed at event 3. [Read the evidence, export a case and replay it](https://github.com/davlgd/openai-api-tester/blob/main/docs/offline.md).
 
+## Share a case
+
+Use `openai-api-tester report collision.sse` to preview a Markdown summary and, where possible, a synthetic replay file. To inspect a request in the browser, start `openai-api-tester web --local` and select **View example**. [Follow the timeline and review the export](https://github.com/davlgd/openai-api-tester/blob/main/docs/sharing.md).
+
 ## Using the web tester
 
 Run `openai-api-tester` without arguments. Open `http://localhost:9000`, set the destination, select an operation and review the request before sending. To listen on loopback only, set `OAT_LOCAL_PORT` to an available port such as `9000`. The normal launcher still listens on all interfaces. In development, setting `OAT_LOCAL_PORT` also turns off automatic reload.
@@ -35,7 +39,7 @@ The browser remembers the server settings. Enter the host and port separately. A
 - Unsaved bodies stay in this tab while you switch operations. Changing destination, clearing forms or reloading discards those edits. **Save this body here** keeps a plain-text copy for the current scheme, host, port, base path and operation. Uncheck it to remove the saved copy. If another tab saves different text, choose whether to replace it or select **Forget saved copy**.
 - Changing the destination clears the token and response ID, then loads the matching draft or a fresh example. The tester never saves the token field. Keep secrets out of saved bodies.
 - **Review old drafts** displays unscoped drafts as text. **Delete old drafts** removes them. Old drafts never populate a request automatically.
-- **Saved forms → Clear saved forms** removes server settings and all tester drafts from this browser. It also clears the token and response ID in this tab. Check for storage warnings before leaving a shared device.
+- **Saved forms → Clear saved forms** removes server settings and all tester drafts from this browser. It also clears the token and response ID in this tab. If removal fails, saving stays off for the affected drafts in this tab. The saved copy can reappear after reload. Retry the removal before leaving a shared device.
 
 ### Response limits
 
@@ -92,7 +96,7 @@ The editable install also provides the `openai-api-tester` launcher. Run the app
 
 ```sh
 uv run --locked python -m unittest discover -s tests -v
-node --test tests/forms.test.mjs
+node --test tests/forms.test.mjs tests/capture.test.mjs
 uv run --locked python tests/packages.py
 ```
 
