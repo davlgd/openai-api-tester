@@ -184,8 +184,8 @@ def explicit_failure(analysis):
     return None
 
 
-def verify(calls, raw: bytes) -> dict:
-    analysis = analyze(parse([raw]))
+def verify(calls, raw: bytes, *, point="unknown") -> dict:
+    analysis = analyze(parse([raw]), point)
     report = analysis.report
     finding = report["finding"]
     structure = check(report["outcome"], finding["rule"] if finding else
