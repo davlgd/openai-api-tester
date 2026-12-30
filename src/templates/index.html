@@ -27,7 +27,7 @@
   <div class="container">
     <div class="sidebar">
       <h2>Server Configuration</h2>
-      <form id="server-config" class="config-form">
+      <form id="server-config" class="config-form" autocomplete="off">
         <div class="field">
           <label for="host">Host</label>
           <input type="text" id="host" placeholder="localhost">
@@ -36,6 +36,11 @@
           <label for="port">Port (optional)</label>
           <input type="text" id="port" placeholder="11434">
         </div>
+        <div class="field">
+          <label for="base_path">Base path (optional)</label>
+          <input type="text" id="base_path" placeholder="/gateway">
+        </div>
+        <p id="destination_error" role="alert" hidden>Check the host, port and path. Omit credentials, query and fragment.</p>
         <div class="field checkbox">
           <label>
             <input type="checkbox" id="tls">
@@ -46,9 +51,19 @@
           <label for="token">Bearer Token</label>
           <input type="password" id="token" placeholder="Enter your API token if any">
         </div>
+        <div class="field checkbox">
+          <label><input id="remember_body" type="checkbox" disabled> Save this body here</label>
+        </div>
+        <button type="button" class="secondary-button" id="forget_copy" hidden>Forget saved copy</button>
+        <section class="storage-settings" id="legacy_warning" hidden>
+          <p>Old drafts have no known destination. They stay out of request forms.</p>
+          <button type="button" class="secondary-button" id="review_legacy">Review old drafts</button>
+          <button type="button" class="secondary-button" id="delete_legacy">Delete old drafts</button>
+          <pre id="legacy_content" hidden></pre>
+        </section>
         <details class="storage-settings">
           <summary>Saved forms</summary>
-          <p>This browser saves server settings and edited bodies by operation, across destinations. The next minor release will ask before saving bodies. The token is never saved by the tester.</p>
+          <p>This browser remembers the server settings. Saving a body keeps plain text for this destination and operation. Uncheck to forget it. The tester never saves the token field. Clearing forms also empties the token and response ID.</p>
           <button type="button" class="secondary-button" id="clear_forms">Clear saved forms</button>
         </details>
         <p role="status" id="storage_status"></p>
