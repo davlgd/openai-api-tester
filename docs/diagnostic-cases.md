@@ -1,6 +1,6 @@
 # From a broken stream to a regression test
 
-This design example follows one synthetic failure through the [planned milestones](../ROADMAP.md). The names `inspect`, `replay` and `verify` describe proposed operations.
+This design example follows one synthetic failure through the [planned milestones](../ROADMAP.md). [Try `inspect` and `replay` offline](offline.md). Verification of a fix is planned separately.
 
 ## Find the first conflict
 
