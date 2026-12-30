@@ -150,6 +150,24 @@ def offline(label, command, folder):
     assert zero["attempts"] == []
     assert json.loads(run(*options, "--bytes", "0", "--execute", expected=3))["stop"] == "byte_budget"
     assert zero == json.loads(run("inspect-run", str(observed), "--json", expected=3))
+    session = ROOT / "examples/session"
+    timeline = folder / (label + ".html")
+    result = run("session", str(session / "fixed.json"), "--json", "--timeline", str(timeline))
+    assert json.loads(result)["operations"][0]["repeated_delivery"]
+    assert 'id="event-13"' in timeline.read_text(encoding="utf-8")
+    for name, code in [("lost", 1), ("fixed", 0)]:
+        candidate = (session / (name + ".json")).read_bytes()
+        destination = folder / (label + "-" + name + ".html")
+        reply = run("verify-session", "-", "--expect", str(session / "expected.json"),
+                    "--timeline", str(destination), "--json", data=candidate, expected=code)
+        check = json.loads(reply)
+        assert check["outcome"] == ("fail" if code else "pass")
+        view = destination.read_text(encoding="utf-8")
+        assert "analyzer " + check["analyzer"] in view
+        assert "Session evidence · " + check["outcome"] in view
+        if code:
+            assert check["finding"]["event"] == 13 and check["finding"]["previous"] == 12
+            assert 'First conflict <a href="#event-13">#13</a> · earlier <a href="#event-12">#12</a>' in view
     raw.unlink()
     assert json.loads(run("replay", str(shared / "case.json"), "--json"))["outcome"] == "pass"
     assert b"index.collision" in run("rules", "index.collision")
