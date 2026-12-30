@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Structural session timeline and verification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "analyzer",
+    "operation",
+    "definition",
+    "profile",
+    "ruleset",
+    "coverage",
+    "outcome",
+    "timeline",
+    "operations",
+    "histories",
+    "finding",
+    "additional_conflicts",
+    "gaps"
+  ],
+  "properties": {
+    "schema": {"const":"oat.session-report/1"},
+    "analyzer": {"type":"string","pattern":"^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "operation": {"enum":["session","verify-session"]},
+    "definition": {"oneOf":[{"type":"null"}, {"const":"oat.session-expect/1"}]},
+    "profile": {"const":"agent-session/1"},
+    "ruleset": {"const":"session/1"},
+    "coverage": {"enum":["complete","partial"]},
+    "outcome": {"enum":["pass","fail","inconclusive"]},
+    "timeline": {"type":"array","items":{"$ref":"#/$defs/event"},"minItems":1,"maxItems":512},
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deliveries",
+          "execution_evidence",
+          "effect_evidence",
+          "repeated_delivery",
+          "repeated_execution",
+          "repeated_effect"
+        ],
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {"type":"integer","minimum":1,"maximum":512},
+            "minItems": 0,
+            "maxItems": 512,
+            "uniqueItems": true
+          },
+          "execution_evidence": {
+            "type": "array",
+            "items": {"type":"integer","minimum":1,"maximum":512},
+            "minItems": 0,
+            "maxItems": 512,
+            "uniqueItems": true
+          },
+          "effect_evidence": {
+            "type": "array",
+            "items": {"type":"integer","minimum":1,"maximum":512},
+            "minItems": 0,
+            "maxItems": 512,
+            "uniqueItems": true
+          },
+          "repeated_delivery": {"type":"boolean"},
+          "repeated_execution": {"type":"boolean"},
+          "repeated_effect": {"type":"boolean"}
+        }
+      },
+      "minItems": 0,
+      "maxItems": 512
+    },
+    "histories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stored","history","state"],
+        "properties": {
+          "stored": {"type":"integer","minimum":1,"maximum":512},
+          "history": {"type":"integer","minimum":1,"maximum":512},
+          "state": {"enum":["unknown","equal","different"]}
+        }
+      },
+      "minItems": 0,
+      "maxItems": 4096
+    },
+    "finding": {
+      "oneOf": [
+        {"type":"null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["event","previous","reason"],
+          "properties": {
+            "event": {"type":"integer","minimum":1,"maximum":512},
+            "previous": {"oneOf":[{"type":"null"}, {"type":"integer","minimum":1,"maximum":512}]},
+            "reason": {"type":"string","minLength":1}
+          }
+        }
+      ]
+    },
+    "additional_conflicts": {"type":"integer","minimum":0},
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["event","reason"],
+        "properties": {"event":{"type":"integer","minimum":1,"maximum":512},"reason":{"type":"string","minLength":1}}
+      },
+      "minItems": 0
+    }
+  },
+  "$defs": {
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event","point","kind","links"],
+      "properties": {
+        "event": {"type":"integer","minimum":1,"maximum":512},
+        "point": {"enum":["unknown","client-input","server-output","gateway-input","gateway-output"]},
+        "kind": {"enum":["turn","attempt","delivery","receipt","result","effect","end"]},
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["role","events","state"],
+            "properties": {
+              "role": {
+                "enum": [
+                  "turn",
+                  "attempt",
+                  "parent",
+                  "input",
+                  "continuation",
+                  "retry",
+                  "resume",
+                  "fallback",
+                  "delivery",
+                  "receipt"
+                ]
+              },
+              "events": {
+                "type": "array",
+                "items": {"type":"integer","minimum":1,"maximum":512},
+                "minItems": 0,
+                "maxItems": 512,
+                "uniqueItems": true
+              },
+              "state": {"enum":["missing","ambiguous","linked","copies"]}
+            }
+          },
+          "minItems": 0,
+          "maxItems": 66
+        },
+        "index": {"type":"integer","minimum":0,"maximum":511},
+        "via": {"enum":["initial","retry","resume","fallback"]},
+        "status": {"enum":["completed","interrupted","failed"]},
+        "mode": {"enum":["root","history","stored"]}
+      }
+    }
+  }
+}
