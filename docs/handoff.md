@@ -14,6 +14,8 @@
 
 The [converter exercise](../tests/test_handoff.py) chooses expectations before conversion. Its comparison covers two item identities and positions. It does not cover lost argument fragments, a client implementation or a full regression job.
 
+The [full regression exercise](verify.md#read-the-matrix) extends this check to fresh output, lost calls, swapped arguments, truncation and the completed response. Two harnesses must obtain the same results. The human handoff remains a separate trial.
+
 ## What to record in a human trial
 
 Give the participant an installed command, the public instructions and only `case.json`. Start timing when they receive the case. Stop when they explain why the later opening conflicts with the earlier one. Record elapsed time, unsuccessful attempts, any help, and where the instructions were unclear.

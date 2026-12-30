@@ -48,9 +48,20 @@ openai-api-tester inspect - --at client-input --json < collision.sse
 - **Capture** records observed boundaries. A dispatched `response.incomplete` records a known ending. A missing terminal leaves the ending unknown. A final event without a blank line remains in `tail` with its byte range and has no event number.
 - **Gaps** list evidence limits. `unevaluated` names checks that still lack evidence. A proven conflict still fails if the stream ends early.
 
-`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. A message must expose recognized content parts at item and response completion. A missing `content` array, a delta without a `content_index` or inconsistent part kinds can now leave the inspection inconclusive (exit 3).
+`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. A message needs a `content` array at item and response completion. Its parts must be recognized and consistent. An empty array can pass when no part was observed. A missing `content` array, a delta without a `content_index` or inconsistent part kinds can now leave the inspection inconclusive (exit 3).
 
-The profile accepts a fresh index space after a new response starts. A restart during an open response leaves a gap. When sequence numbers are present, a gap suspends fragment reconstruction for the rest of that response. A decrease, or a repeated number introducing an unknown item, makes the response boundary unknown until another response starts. A forward gap can also hide a response boundary. Reusing an earlier slot with an unfamiliar item after such a gap is inconclusive unless the response identity has been confirmed. A first valid number appearing in the middle of a response can also hide a boundary until the response ID is confirmed. After numbering starts, an invalid or absent number also leaves the boundary uncertain for that event. A subsequent consecutive number resolves that temporary doubt. A genuine forward jump still needs a confirmed response ID. A repeated number with the current response ID on a progress or terminal event keeps the response identifiable. Direct contradictions between two observed completions still count. Rules compare argument strings exactly. They do not interpret the tool's input, run a tool, validate every event field or predict what a particular client returned.
+### When a response boundary is uncertain
+
+Each new response has its own output indexes. Restarting during an open response leaves a gap. When sequence numbers are present, a gap suspends fragment reconstruction for the rest of that response.
+
+| Sequence observed | What remains identifiable |
+| --- | --- |
+| A number decreases, or repeats with an unknown item | The boundary stays unknown until the next response starts. |
+| A number jumps forward or numbering begins midstream | A missing boundary could explain an unfamiliar item reusing an earlier slot. Check the response ID before treating it as a collision. |
+| A number is missing or invalid after numbering began | The boundary is uncertain for that event. A subsequent consecutive number resolves this doubt. A genuine forward jump still requires a confirmed ID. |
+| A progress or terminal event repeats a number with the current response ID | The response stays identifiable. |
+
+Direct contradictions between observed completions still count. The rules compare argument strings exactly. They do not interpret a tool's input, run a tool, validate every event field or predict what a client returned.
 
 ## Export and replay a case
 
@@ -95,6 +106,10 @@ Choose `server-output`, `gateway-input`, `gateway-output` or `client-input` to m
 | `inspect --case-out` | [Case](schemas/case-v1.json) on disk | The file was created. The exit code still describes the recording. |
 | `report` | [Share preview](schemas/share-v1.json) | The exit describes the source stream. Only a verified reduction includes a case. |
 | `replay` | [Report](schemas/report-v1.json) | The expected evidence relationship reproduced. |
+| `compare` | [Comparison](schemas/comparison-v1.json) | The checked fields agree. Each stream keeps its own verdict. |
+| `verify` | [Verification](schemas/verification-v1.json) | The fresh recording satisfied all independently selected checks. |
+
+Use [client observations](schemas/client-v1.json) to [compare client outcomes](compare.md#compare-client-outcomes). For a [regression test](verify.md), supply a separate [test definition](schemas/expect-v1.json).
 
 Use `--json` to get one object on standard output, including [errors](schemas/error-v1.json). Human-readable errors go to standard error. Use `--help` separately. `sample` emits raw SSE bytes.
 
@@ -109,6 +124,6 @@ Use `--json` to get one object on standard output, including [errors](schemas/er
 
 A report identifies the analyzer, profile and rule set. Its schema describes the data shape. The reader also checks reference relationships, exact generated values, numeric types and required assertions. It never follows document links, opens referenced paths or loads code. Supply a local regular file or `-`, and keep inputs off network-mounted storage.
 
-**Bounds per input** are 4 MiB, 256 KiB per SSE event, 10,000 dispatched events, 120,000 JSON nodes and 48 nesting levels. Reading, framing and analysis each have a 10-second budget. Parsing rejects duplicate keys, non-finite numbers, malformed dispatched events and inconsistent event types. A named event without a JSON type leaves an evidence gap. A `[DONE]` marker alone does not establish completion. A structurally valid but unknown event leaves the result inconclusive unless a conflict is already established.
+**Bounds per input** are 4 MiB, 256 KiB per SSE event, 10,000 dispatched events, 120,000 JSON nodes and 48 nesting levels. Reading, framing and analysis each have a 10-second budget. Parsing rejects duplicate keys, non-finite numbers, malformed dispatched events and inconsistent event types. A non-default event name without a matching JSON type leaves an evidence gap. For Chat use the default event or `event: message`. A `[DONE]` marker alone does not establish completion. For the marker alone, Responses also recognizes `event: done`. Other non-default names on a marker leave a gap. A structurally valid but unknown event leaves the result inconclusive unless a conflict is already established.
 
 [Compare two exchanges](compare.md) · [Preview a report](sharing.md) · [Back to the web tester](../README.md#using-the-web-tester) · [Report a problem](../CONTRIBUTING.md#report-a-problem)

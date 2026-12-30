@@ -8,7 +8,7 @@ Our goal is to take a failure like this from a private recording to a small, sha
 
 ## Milestones
 
-The [offline guide](docs/offline.md), [local timeline](docs/sharing.md) and [comparison guide](docs/compare.md) cover the released commands through 0.5.0. Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
+The [offline guide](docs/offline.md), [local timeline](docs/sharing.md), [comparison guide](docs/compare.md) and [regression test](docs/verify.md) cover the released commands through 0.6.0. Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
 
 | Target | What you will be able to do |
 | --- | --- |
