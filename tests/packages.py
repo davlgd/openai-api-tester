@@ -102,7 +102,7 @@ def offline(label, command, folder):
         result = subprocess.run([*command, *args], input=data, capture_output=True,
                                 env=env, cwd=folder, timeout=15)
         assert marker.exists(), "missing socket guard"
-        assert result.returncode == expected, (args, result.stderr[:160], result.stdout[:160])
+        assert result.returncode == expected, (result.returncode, args, result.stderr[:160], result.stdout[:160])
         assert not result.stderr, result.stderr[:160]
         return result.stdout
 
@@ -142,6 +142,14 @@ def offline(label, command, folder):
         raw.write_bytes(candidate)
         assert result == run("verify", str(raw), "--expect", str(expected), "--json", expected=code)
         assert json.loads(result)["outcome"] == {0: "pass", 1: "fail", 3: "inconclusive"}[code]
+    options = ["live", "--target", "https://service.invalid/v1", "--scenario", "models", "--json"]
+    assert json.loads(run(*options))["mode"] == "preview"
+    observed = folder / (label + ".run")
+    zero = json.loads(run(*options, "--requests", "0", "--execute", "--save-private", str(observed),
+                          expected=3))
+    assert zero["attempts"] == []
+    assert json.loads(run(*options, "--bytes", "0", "--execute", expected=3))["stop"] == "byte_budget"
+    assert zero == json.loads(run("inspect-run", str(observed), "--json", expected=3))
     raw.unlink()
     assert json.loads(run("replay", str(shared / "case.json"), "--json"))["outcome"] == "pass"
     assert b"index.collision" in run("rules", "index.collision")
