@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler, Request
 
 
@@ -25,7 +26,8 @@ URL = build_opener(ProxyHandler({}))
 
 @contextmanager
 def launcher(command, cwd, port, local):
-    env = {**os.environ, "OAT_LOCAL_PORT": str(port), "ALLOWED_HOSTS": "deployment.invalid" if local else "127.0.0.1"}
+    hosts = "tester.example.org" if local else "127.0.0.1,tester.example.org"
+    env = {**os.environ, "OAT_LOCAL_PORT": str(port), "ALLOWED_HOSTS": hosts}
     for key in ("PYTHONPATH", "VIRTUAL_ENV", "CLIENT_CERT_PATH", "CLIENT_KEY_PATH"):
         env.pop(key, None)
     with subprocess.Popen(command, cwd=cwd, env=env, start_new_session=os.name != "nt") as child:
@@ -62,6 +64,16 @@ def check(label, command, folder, *, local=False):
                 time.sleep(0.1)
         else:
             raise RuntimeError(f"{label} failed to launch")
+        # Send only to loopback. The ordinary launcher accepts the configured
+        # host, while local capture must ignore deployment aliases.
+        for host, expected in [("tester.example.org", 400 if local else 200), ("unlisted.invalid", 400)]:
+            request = Request(base + "/", headers={"Host": host, "X-Forwarded-Host": "127.0.0.1"})
+            try:
+                with URL.open(request, timeout=5) as response:
+                    assert response.status == expected, (label, host, response.status)
+            except HTTPError as exc:
+                with exc:
+                    assert exc.code == expected, (label, host, exc.code)
         references = re.findall(r'(?:src|href|data-template)="(/[^"]+)"', html)
         assert any(p.startswith("/static/") for p in references)
         paths = set(ASSETS).union(references)
@@ -82,7 +94,7 @@ def check(label, command, folder, *, local=False):
         print(f"PASS {label} · home and {len(paths)} referenced paths", flush=True)
 
 
-def offline(label, command, folder):
+def offline(label, command, folder, python):
     """Use actual installed entry points with an audit hook that forbids sockets."""
     guard = folder / "offline"
     guard.mkdir(exist_ok=True)
@@ -90,6 +102,7 @@ def offline(label, command, folder):
         "import os, sys\n"
         "def guard(event, args):\n"
         "    if event.startswith('socket.'):\n"
+        "        os.write(2, ('Offline check blocked ' + event).encode('ascii', 'replace'))\n"
         "        os._exit(79)\n"
         "sys.addaudithook(guard)\n"
         "open(os.environ['OAT_AUDIT'], 'w').close()\n"
@@ -97,9 +110,9 @@ def offline(label, command, folder):
     marker = guard / "checked"
     env = {**os.environ, "PYTHONPATH": str(guard), "OAT_AUDIT": str(marker)}
 
-    def run(*args, expected=0, data=b""):
+    def run(*args, expected=0, data=b"", executable=command):
         marker.unlink(missing_ok=True)
-        result = subprocess.run([*command, *args], input=data, capture_output=True,
+        result = subprocess.run([*executable, *args], input=data, capture_output=True,
                                 env=env, cwd=folder, timeout=15)
         assert marker.exists(), "missing socket guard"
         assert result.returncode == expected, (result.returncode, args, result.stderr[:160], result.stdout[:160])
@@ -141,6 +154,10 @@ def offline(label, command, folder):
         result = run("verify", "-", "--expect", str(expected), "--json", data=candidate, expected=code)
         raw.write_bytes(candidate)
         assert result == run("verify", str(raw), "--expect", str(expected), "--json", expected=code)
+        assert json.loads(result)["inspection"]["capture"]["point"] == "unknown"
+        located = run("verify", str(raw), "--expect", str(expected), "--at", "gateway-output",
+                      "--json", expected=code)
+        assert json.loads(located)["inspection"]["capture"]["point"] == "gateway-output"
         assert json.loads(result)["outcome"] == {0: "pass", 1: "fail", 3: "inconclusive"}[code]
     options = ["live", "--target", "https://service.invalid/v1", "--scenario", "models", "--json"]
     assert json.loads(run(*options))["mode"] == "preview"
@@ -168,6 +185,28 @@ def offline(label, command, folder):
         if code:
             assert check["finding"]["event"] == 13 and check["finding"]["previous"] == 12
             assert 'First conflict <a href="#event-13">#13</a> · earlier <a href="#event-12">#12</a>' in view
+    marker.unlink(missing_ok=True)
+    scored = subprocess.run([python, ROOT / "tests" / "qualification.py", "--installed", "--repeat", "1"],
+                            cwd=folder, env=env, capture_output=True, timeout=60)
+    assert scored.returncode == 0, (label, scored.returncode, scored.stderr[:160])
+    assert marker.exists() and not scored.stderr
+    scores = json.loads(scored.stdout)
+    assert scores["qualified"] and scores["analyzer"] == "0.9.0"
+    assert scores["observed"]["failure"] == {"fail": 15}
+    print(f"PASS {label} · full qualification with sockets blocked", flush=True)
+    for name, code, events in [("occupied-slot-failure", 1, 13), ("parallel", 0, 13),
+                               ("occupied-slot-uncertain", 3, 4)]:
+        fixture = ROOT / "examples/qualification" / (name + ".json")
+        dest = folder / (label + "-" + name + ".sse")
+        run(fixture, dest, executable=[python, ROOT / "examples/encode_frames.py"])
+        report = json.loads(run("inspect", dest, "--at", "gateway-output", "--json", expected=code))
+        assert report["events"] == events and report["capture"]["point"] == "gateway-output"
+        if code == 1:
+            assert report["finding"]["rule"] == "index.collision"
+            assert report["finding"]["at"]["event"] == 4 and report["finding"]["previous"]["event"] == 3
+        if code == 3:
+            assert "unknown_boundary" in report["gaps"] and not report["finding"]
+    print(f"PASS {label} · contributor guide with sockets blocked", flush=True)
     raw.unlink()
     assert json.loads(run("replay", str(shared / "case.json"), "--json"))["outcome"] == "pass"
     assert b"index.collision" in run("rules", "index.collision")
@@ -213,7 +252,7 @@ def exercise(directory):
             python = scripts / ("python" + suffix)
             subprocess.run(["uv", "pip", "install", "--python", python, pkg], cwd=folder, check=True)
             command = [scripts / ("openai-api-tester" + suffix)]
-            offline(label, command, folder)
+            offline(label, command, folder, python)
             check(label, command, folder)
             check(label + " local capture", command, folder, local=True)
         check("one-shot", ["uvx", "--python", sys.executable, "--from", wheel.as_uri(),
