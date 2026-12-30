@@ -1,0 +1,61 @@
+{
+  "schema": "oat.case/1",
+  "analyzer": "0.4.0",
+  "profile": "responses-sse/1",
+  "ruleset": "responses/1",
+  "capture": {
+    "point": "gateway-output",
+    "start": "observed",
+    "end": "unknown"
+  },
+  "events": [
+    {
+      "type": "response.created",
+      "sequence_number": 0,
+      "response": {
+        "id": "demo",
+        "status": "in_progress",
+        "output": []
+      }
+    },
+    {
+      "type": "response.in_progress",
+      "sequence_number": 1,
+      "response": {
+        "id": "demo",
+        "status": "in_progress",
+        "output": []
+      }
+    },
+    {
+      "type": "response.output_item.added",
+      "sequence_number": 2,
+      "output_index": 0,
+      "item": {
+        "type": "function_call",
+        "id": "A",
+        "name": "echo",
+        "call_id": "call_A",
+        "arguments": ""
+      }
+    },
+    {
+      "type": "response.output_item.added",
+      "sequence_number": 3,
+      "output_index": 0,
+      "item": {
+        "type": "function_call",
+        "id": "B",
+        "name": "echo",
+        "call_id": "call_B",
+        "arguments": ""
+      }
+    }
+  ],
+  "expect": {
+    "rule": "index.collision",
+    "relation": "different-items-same-index",
+    "previous": 3,
+    "at": 4
+  }
+}
