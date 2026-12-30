@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Added
+
+- Compare two recordings offline. Show capture boundaries, request shape and the first structural difference. Keep an ambiguous match inconclusive.
+- Inspect Chat Completions using `chat-sse/1`. The profile handles parallel choices, function arguments, finish reasons and an optional usage-only chunk.
+- Link two separately recorded client outcomes to their input bytes. See which counts changed, which were unobserved and what remains unknown.
+
+### Changed
+
+- Show the selected profile and rule set in human-readable diagnostics. Unsupported stream families and unknown item types cannot produce a passing inspection.
+- Return an inconclusive inspection for missing message content, unindexed text fragments or inconsistent content parts when there is no proven contradiction.
+
+### Fixed
+
+- Preserve a complete capture when a trailing heartbeat in the same read crosses the size limit. Show error details only in the private event view.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added
@@ -111,7 +128,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/davlgd/openai-api-tester/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/davlgd/openai-api-tester/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/davlgd/openai-api-tester/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/davlgd/openai-api-tester/compare/v0.2.0...v0.2.1

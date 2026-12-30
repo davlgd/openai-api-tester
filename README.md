@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.4.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.5.0). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.4.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.5.0-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -27,6 +27,10 @@ The sample exits with **1**. Event 4 assigns a second item to the index first cl
 ## Share a case
 
 Use `openai-api-tester report collision.sse` to preview a Markdown summary and, where possible, a synthetic replay file. To inspect a request in the browser, start `openai-api-tester web --local` and select **View example**. [Follow the timeline and review the export](https://github.com/davlgd/openai-api-tester/blob/main/docs/sharing.md).
+
+## Compare two exchanges
+
+Run `openai-api-tester compare direct.sse relayed.sse` to locate a changed reference. Use `--profile chat-sse/1` for Chat Completions. [Compare stream structure and independent client results](https://github.com/davlgd/openai-api-tester/blob/main/docs/compare.md).
 
 ## Using the web tester
 
