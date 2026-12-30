@@ -1,1 +1,1 @@
-"""Web tester for compatible inference APIs."""
+"""Web requests and offline diagnostics for compatible inference APIs."""
