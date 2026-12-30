@@ -1,0 +1,25 @@
+{
+  "schema": "oat.session/1",
+  "profile": "agent-session/1",
+  "ruleset": "session/1",
+  "coverage": "complete",
+  "events": [
+    {"id":"T1","kind":"turn","point":"gateway-input","mode":"root","parent":null,"inputs":[],"previous_response":null},
+    {"id":"one","kind":"attempt","point":"client-input","turn":"T1","via":"initial","previous":null,"response":"r1"},
+    {"id":"d1","kind":"delivery","point":"client-input","attempt":"one","index":0,"call_id":"call0","operation":"A","function":"echo","arguments":"{\"n\":1}"},
+    {"id":"stop1","kind":"end","point":"client-input","attempt":"one","status":"interrupted"},
+    {"id":"two","kind":"attempt","point":"client-input","turn":"T1","via":"retry","previous":"one","response":"r2"},
+    {"id":"d2","kind":"delivery","point":"client-input","attempt":"two","index":0,"call_id":"call0","operation":"A","function":"echo","arguments":"{\"n\":1}"},
+    {"id":"d3","kind":"delivery","point":"client-input","attempt":"two","index":1,"call_id":"call1","operation":"B","function":"echo","arguments":"{\"n\":1}"},
+    {"id":"stop2","kind":"end","point":"client-input","attempt":"two","status":"completed"},
+    {"id":"exec-a","kind":"receipt","point":"client-input","attempt":"two","call_id":"call0","execution":"receipt-a"},
+    {"id":"exec-b","kind":"receipt","point":"client-input","attempt":"two","call_id":"call1","execution":"receipt-b"},
+    {"id":"result-a","kind":"result","point":"client-input","attempt":"two","call_id":"call0"},
+    {"id":"result-b","kind":"result","point":"client-input","attempt":"two","call_id":"call1"},
+    {"id":"T2","kind":"turn","point":"gateway-input","mode":"history","parent":"T1","inputs":["result-a","result-b"],"previous_response":null},
+    {"id":"three","kind":"attempt","point":"client-input","turn":"T2","via":"initial","previous":null,"response":"r3"},
+    {"id":"stop3","kind":"end","point":"client-input","attempt":"three","status":"failed"},
+    {"id":"four","kind":"attempt","point":"client-input","turn":"T2","via":"fallback","previous":"three","response":"r4"},
+    {"id":"stop4","kind":"end","point":"client-input","attempt":"four","status":"failed"}
+  ]
+}

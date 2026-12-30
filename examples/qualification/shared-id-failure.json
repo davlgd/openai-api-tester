@@ -1,0 +1,16 @@
+{
+  "frames": [
+    {"type":"response.created","sequence_number":0,"response":{"id":"trial","status":"in_progress","output":[]}},
+    {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"item-A","call_id":"call-A","name":"echo","arguments":"","status":"in_progress","type":"function_call"}},
+    {"type":"response.output_item.added","sequence_number":2,"output_index":1,"item":{"id":"item-B","call_id":"call-A","name":"echo","arguments":"","status":"in_progress","type":"function_call"}},
+    {"type":"response.function_call_arguments.delta","sequence_number":3,"item_id":"item-A","output_index":0,"delta":"{\"n\":"},
+    {"type":"response.function_call_arguments.delta","sequence_number":4,"item_id":"item-B","output_index":1,"delta":"{\"n\":"},
+    {"type":"response.function_call_arguments.delta","sequence_number":5,"item_id":"item-A","output_index":0,"delta":"1}"},
+    {"type":"response.function_call_arguments.delta","sequence_number":6,"item_id":"item-B","output_index":1,"delta":"2}"},
+    {"type":"response.function_call_arguments.done","sequence_number":7,"output_index":0,"item_id":"item-A","name":"echo","arguments":"{\"n\":1}"},
+    {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"id":"item-A","call_id":"call-A","name":"echo","arguments":"{\"n\":1}","status":"completed","type":"function_call"}},
+    {"type":"response.function_call_arguments.done","sequence_number":9,"output_index":1,"item_id":"item-B","name":"echo","arguments":"{\"n\":2}"},
+    {"type":"response.output_item.done","sequence_number":10,"output_index":1,"item":{"id":"item-B","call_id":"call-A","name":"echo","arguments":"{\"n\":2}","status":"completed","type":"function_call"}},
+    {"type":"response.completed","sequence_number":11,"response":{"id":"trial","status":"completed","output":[{"id":"item-A","call_id":"call-A","name":"echo","arguments":"{\"n\":1}","status":"completed","type":"function_call"},{"id":"item-B","call_id":"call-A","name":"echo","arguments":"{\"n\":2}","status":"completed","type":"function_call"}]}}
+  ]
+}

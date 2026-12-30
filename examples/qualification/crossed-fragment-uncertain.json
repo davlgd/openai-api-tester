@@ -1,0 +1,17 @@
+{
+  "frames": [
+    {"type":"response.created","sequence_number":0,"response":{"id":"demo","status":"in_progress","output":[]}},
+    {"type":"response.in_progress","sequence_number":1,"response":{"id":"demo","status":"in_progress","output":[]}},
+    {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"id":"A","type":"function_call","name":"echo","call_id":"call_A","arguments":"","status":"in_progress"}},
+    {"type":"response.output_item.added","sequence_number":3,"output_index":1,"item":{"id":"B","type":"function_call","name":"echo","call_id":"call_B","arguments":"","status":"in_progress"}},
+    {"type":"response.function_call_arguments.delta","sequence_number":4,"output_index":0,"delta":"{\"n\":"},
+    {"type":"response.function_call_arguments.delta","sequence_number":5,"output_index":1,"item_id":"B","delta":"{\"n\":"},
+    {"type":"response.function_call_arguments.delta","sequence_number":6,"output_index":0,"item_id":"A","delta":"1}"},
+    {"type":"response.function_call_arguments.delta","sequence_number":7,"output_index":1,"item_id":"B","delta":"1}"},
+    {"type":"response.function_call_arguments.done","sequence_number":8,"output_index":0,"item_id":"A","name":"echo","arguments":"{\"n\":1}"},
+    {"type":"response.output_item.done","sequence_number":9,"output_index":0,"item":{"id":"A","type":"function_call","name":"echo","call_id":"call_A","arguments":"{\"n\":1}","status":"completed"}},
+    {"type":"response.function_call_arguments.done","sequence_number":10,"output_index":1,"item_id":"B","name":"echo","arguments":"{\"n\":1}"},
+    {"type":"response.output_item.done","sequence_number":11,"output_index":1,"item":{"id":"B","type":"function_call","name":"echo","call_id":"call_B","arguments":"{\"n\":1}","status":"completed"}},
+    {"type":"response.completed","sequence_number":12,"response":{"id":"demo","status":"completed","output":[{"id":"A","type":"function_call","name":"echo","call_id":"call_A","arguments":"{\"n\":1}","status":"completed"},{"id":"B","type":"function_call","name":"echo","call_id":"call_B","arguments":"{\"n\":1}","status":"completed"}]}}
+  ]
+}

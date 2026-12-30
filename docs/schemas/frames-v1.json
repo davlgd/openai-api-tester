@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic SSE data, one JSON object or end marker per dispatch",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["frames"],
+  "properties": {
+    "frames": {"type":"array","items":{"oneOf":[{"type":"object"}, {"const":"[DONE]"}]},"minItems":1,"maxItems":10000},
+    "observations": {
+      "type": "array",
+      "items": {
+        "oneOf": [{"type":"null"}, {"type":"object","description":"A client observation matching client-v1.json."}]
+      },
+      "minItems": 2,
+      "maxItems": 2
+    }
+  }
+}
