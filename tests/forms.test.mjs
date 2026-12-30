@@ -586,6 +586,27 @@ test('a reload restores a draft only at its full saved destination', async () =>
   assert.equal(second.field('remember_body').checked, true);
 });
 
+test('a failed clear keeps an untouched saved draft out of the editor', async () => {
+  const faults = {};
+  const { field, area, store, buttons, finish } = fixture({ faults });
+  await finish(0);
+  area().value = 'old';
+  change(field, 'remember_body', true);
+  const [key] = draftKeys(store);
+  faults.remove = true;
+  field('clear_forms').emit('click');
+  faults.remove = false;
+  buttons[1].emit('click');
+  await finish(1);
+  buttons[0].emit('click');
+  await finish(2);
+  assert.equal(store.get(key), 'old');
+  assert.notEqual(area().value, 'old');
+  assert.equal(field('remember_body').checked, false);
+  assert.equal(field('forget_copy').hidden, false);
+  assert.match(field('storage_status').textContent, /Saved draft still present/);
+});
+
 test('failed clear and failed opt-out keep saving off across operation changes', async () => {
   for (const all of [true, false]) {
     const faults = {};

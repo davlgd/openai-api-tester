@@ -42,9 +42,16 @@ def evidence_fields(data):
     for key in ("item_id", "name", "arguments"):
         if key in data:
             result[key] = data[key]
+    if data.get("type") == "error":
+        for key in ("code", "message", "param", "error"):
+            if key in data:
+                result[key] = data[key]
     response = data.get("response")
     if isinstance(response, dict):
         result["response"] = fields(response)
+        for key in ("error", "incomplete_details"):
+            if response.get(key) is not None:
+                result["response"][key] = response[key]
         if isinstance(response.get("output"), list):
             result["response"]["output"] = [fields(value) for value in response["output"]]
     return json.dumps(result, ensure_ascii=False) if result else ""
@@ -153,19 +160,24 @@ class StreamEnd:
     def __call__(self, data):
         for newline in self.newline.finditer(data, self.cursor):
             start, end = newline.span()
-            if newline[0] == b"\r" and end == len(data) and data[end - 2:end] != b"\r\r":
-                # A split CRLF must count as one line break.
+            pending_cr = newline[0] == b"\r" and end == len(data)
+            if pending_cr and start != self.line_start:
+                # A split CRLF must count as one line break. A CR on an
+                # already blank line, however, can dispatch a terminal now.
                 self.cursor = start
                 return None
             if start == self.line_start:
                 frame = data[self.frame_start:end]
-                self.frame_start = end
                 if b"data:" in frame:
                     events = parse([frame]).events
                     if events:
                         event = events[-1]
                         if event.sentinel or text(event.value.get("type")) in TERMINALS:
                             return end
+                if pending_cr:
+                    self.cursor = start
+                    return None
+                self.frame_start = end
             self.line_start = end
         self.cursor = len(data)
         return None

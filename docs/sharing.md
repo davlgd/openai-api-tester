@@ -13,13 +13,13 @@ openai-api-tester web --local --port 9000
 Open `http://127.0.0.1:9000`. Select **View example** for an offline demonstration. It uses generated events on the local server. No request goes to the destination shown in the form.
 
 1. Choose **Earlier evidence** or **First conflict** to move keyboard focus to an event. In the example, the two openings are events 3 and 4.
-2. Expand **Calls grouped by first opening**. Follow an opening to the raw event order below. Two items can appear under the same index. Fragments link back only when both the index and the item match. A grouping can be partial. Expand **Private event fields** to check the function name, completed argument values and final output identities. These values stay out of the downloads.
+2. Expand **Calls grouped by first opening**. Follow an opening to the raw event order below. Two items can appear under the same index. Fragments link back only when both the index and the item match. A grouping can be partial. Expand **Private event fields** to check the function name, completed argument values and final output identities. A failed or incomplete event can also carry a private error message or reason. These values stay out of the downloads.
 3. Expand **Markdown report** and **Synthetic case**. Read the exact text before choosing either download. Only the two previews are meant for sharing.
 4. **Close and discard** removes the timeline. **Clear session** also clears form values, credentials and the response. Downloaded files remain on disk.
 
 ### Capture a response you request
 
-In local mode select `POST /v1/responses`, review the destination, body and token, then select **Send and capture**. The tester sets `stream` to `true` and requests `store: false`. Check retention policies at the destination separately. The destination can be remote and may charge for the request. Use a simulator and synthetic data when possible. The tester never executes a function call.
+In local mode select `POST /v1/responses`, review the destination, body and token, then select **Send and capture**. The tester sets `stream` to `true` and requests `store: false`. Check retention policies at the destination separately. The destination can be remote and may charge for the request. Use a simulator and synthetic data when possible. Leave `tools` empty or include only declarations with `type` set to `function`. Other tool types are rejected before sending. The tester never executes a function call.
 
 | Control | Behavior |
 | --- | --- |
@@ -30,7 +30,7 @@ In local mode select `POST /v1/responses`, review the destination, body and toke
 
 The local server listens on IPv4 loopback only. Its local host list is independent of any deployment setting. Keep it private. Do not expose it through a proxy. It uses the configured TLS settings but bypasses ambient proxy variables for capture.
 
-For an uncompressed stream, the timeline ends at the first dispatched Responses terminal or `[DONE]` marker. A heartbeat after this point cannot keep the capture open. For comparison, give the CLI the same prefix including the blank line. Compressed streams require the complete body for validation.
+For an uncompressed stream, the timeline ends at the first dispatched Responses terminal or `[DONE]` marker. A heartbeat after this point cannot keep the capture open. For comparison, give the CLI the same prefix including the blank line. A carriage return on a blank line can dispatch the terminal before a separately transmitted line feed arrives. In that case the last line feed is outside the captured byte range. Compressed streams require the complete body for validation.
 
 The request form is limited to 512 KiB. Capture has a 30-second deadline and a 2 MiB limit on both wire and decoded data. [Offline event limits](offline.md#formats-and-limits) still apply. A rejected or oversized response produces an error without a partial timeline. After a response error, timeout or disconnect, first check whether the service already processed the request. Retrying may cause a second charge.
 

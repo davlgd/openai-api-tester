@@ -229,11 +229,14 @@ class CaptureTests(IsolatedAsyncioTestCase):
             self.assertNotIn("private", result.text)
 
     async def test_dispatched_terminal_stops_an_open_connection(self):
-        for ending in (b"\n", b"\r", b"\r\n"):
+        for separator in (b"\n\n", b"\r\r", b"\r\n\r\n", b"\n\r", b"\r\n\r"):
             for terminal in (b'data: {"type":"response.completed","response":{"id":"demo",'
-                              b'"status":"completed","output":[]}}', b"data: [DONE]"):
-                raw = b'data: {"type":"response.created","response":{"id":"demo"}}' + ending * 2
-                raw += terminal + ending * 2
+                              b'"status":"completed","output":[]}}',
+                             b'data: {"type":"response.failed","response":{"id":"demo"}}',
+                             b'data: {"type":"response.incomplete","response":{"id":"demo"}}',
+                             b"data: [DONE]"):
+                raw = b'data: {"type":"response.created","response":{"id":"demo"}}' + separator
+                raw += terminal + separator
                 closed = asyncio.Event()
 
                 class Continuing(httpx.AsyncByteStream):
@@ -248,7 +251,12 @@ class CaptureTests(IsolatedAsyncioTestCase):
                 self.raw = httpx.Response(200, stream=Continuing(), headers={"Content-Type": self.content_type})
                 reply = await self.browser.post("/capture", headers=UI, json=BODY)
                 self.assertEqual(reply.status_code, 200)
-                self.assertEqual(reply.json()["report"]["bytes"], len(raw))
+                # A single CR ends the blank line. The final optional LF
+                # has not arrived yet on a byte-at-a-time connection.
+                delivered = raw[:-1] if separator == b"\r\n\r\n" else raw
+                self.assertEqual(reply.json()["report"]["bytes"], len(delivered))
+                self.assertEqual(reply.json()["report"], capture.timeline(delivered)["report"])
+                self.assertEqual(capture.StreamEnd()(raw), len(raw))
                 self.assertTrue(closed.is_set())
         prefix = b'data: {"type":"response.completed"}\n'
         self.assertIsNone(capture.StreamEnd()(prefix))
@@ -256,6 +264,30 @@ class CaptureTests(IsolatedAsyncioTestCase):
         self.assertIsNone(detector(prefix))
         self.assertEqual(detector(prefix + b"\n: heartbeat\n\n"), len(prefix) + 1)
         self.assertIsNone(capture.StreamEnd()(b': response.completed\n\ndata: {"type":"ping"}\n\n'))
+
+    async def test_trailing_heartbeat_cannot_hide_a_terminal_within_the_limit(self):
+        raw = self.raw + b": heartbeat after the terminal\n\n"
+        for limit in (len(self.raw) - 1, len(self.raw), len(self.raw) + 10):
+            for consumed in (False, True):
+                class Stream(httpx.AsyncByteStream):
+                    async def __aiter__(self):
+                        yield raw
+
+                reply = httpx.Response(200, content=raw) if consumed else httpx.Response(200, stream=Stream())
+                with patch.object(transport, "RESPONSE_LIMIT", limit):
+                    body = await transport.read_body(reply, limit, stop_at=capture.StreamEnd())
+                self.assertEqual(body.truncated, limit < len(self.raw))
+                self.assertEqual(body.data, self.raw[:limit])
+
+    def test_errors_are_visible_in_private_evidence_only(self):
+        for event in ({"type": "response.failed", "response": {"id": "demo", "error": {"message": "private"}}},
+                      {"type": "response.incomplete", "response": {"id": "demo",
+                                                                   "incomplete_details": {"reason": "private"}}},
+                      {"type": "error", "error": {"message": "private"}},
+                      {"type": "error", "message": "private", "code": "code"}):
+            page = capture.timeline(wire([sample_events("control")[0], event]))
+            self.assertIn("private", page["events"][1]["evidence"])
+            self.assertNotIn("private", json.dumps([page["report"], page["share"]]))
 
     async def test_compressed_terminal_still_requires_an_intact_trailer(self):
         raw = gzip.compress(self.raw)
