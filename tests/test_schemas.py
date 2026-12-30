@@ -6,7 +6,7 @@ import unittest
 
 from jsonschema import Draft202012Validator
 
-from src import cases
+from src import cases, sharing
 from src.cli import parser, dispatch, run
 from src.diagnostics import analyze
 from src.recording import parse
@@ -21,6 +21,21 @@ def schema(name):
 
 
 class SchemaTests(unittest.TestCase):
+    def test_preview_with_and_without_case(self):
+        contract = schema("share")
+        for example in SAMPLES:
+            analysis = analyze(parse([wire(sample_events(example))]))
+            result = sharing.preview(analysis)
+            contract.validate(result)
+            if result["case"]:
+                schema("case").validate(result["case"])
+                self.assertIsNone(result["reason"])
+            else:
+                self.assertTrue(result["reason"])
+            for key in analysis.report["unevaluated"]:
+                self.assertIn(f"`{key}`", result["markdown"])
+            self.assertFalse(contract.is_valid({**result, "reason": None, "case": None}))
+
     def test_examples(self):
         for example in SAMPLES:
             result = analyze(parse([wire(sample_events(example))]))

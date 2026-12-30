@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import build_opener, ProxyHandler, Request
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,8 +23,8 @@ URL = build_opener(ProxyHandler({}))
 
 
 @contextmanager
-def launcher(command, cwd, port):
-    env = {**os.environ, "OAT_LOCAL_PORT": str(port), "ALLOWED_HOSTS": "127.0.0.1"}
+def launcher(command, cwd, port, local):
+    env = {**os.environ, "OAT_LOCAL_PORT": str(port), "ALLOWED_HOSTS": "deployment.invalid" if local else "127.0.0.1"}
     for key in ("PYTHONPATH", "VIRTUAL_ENV", "CLIENT_CERT_PATH", "CLIENT_KEY_PATH"):
         env.pop(key, None)
     with subprocess.Popen(command, cwd=cwd, env=env, start_new_session=os.name != "nt") as child:
@@ -42,12 +42,14 @@ def launcher(command, cwd, port):
                     child.kill()
 
 
-def check(label, command, folder):
+def check(label, command, folder, *, local=False):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    with launcher(command, folder, port) as child:
+    if local:
+        command = [*command, "web", "--local", "--port", str(port)]
+    with launcher(command, folder, port, local) as child:
         deadline = time.monotonic() + 60
         while child.poll() is None and time.monotonic() < deadline:
             try:
@@ -65,6 +67,17 @@ def check(label, command, folder):
         for path in sorted(paths):
             with URL.open(base + path, timeout=5) as response:
                 assert response.status == 200 and response.read(), path
+        if local:
+            assert "start_capture" in html
+            request = Request(base + "/capture", data=b'{"example":"collision"}',
+                              headers={"Origin": base, "HX-Request": "true", "Content-Type": "application/json"})
+            with URL.open(request, timeout=5) as response:
+                sample = json.load(response)
+            assert sample["report"]["finding"]["rule"] == "index.collision"
+            assert sample["report"]["finding"]["at"]["event"] == 4
+            assert sample["share"]["case"]["expect"]["previous"] == 3
+        else:
+            assert "start_capture" not in html
         print(f"PASS {label} · home and {len(paths)} referenced paths", flush=True)
 
 
@@ -103,7 +116,12 @@ def offline(label, command, folder):
         assert json.loads(result)["outcome"] == {0: "pass", 3: "inconclusive", 1: "fail"}[code]
     text = run("inspect", str(raw), "--at", "client-input", "--case-out", str(case), expected=1)
     assert b"event 4" in text and b"event 3" in text
+    shared = folder / (label + "-shared")
+    preview = json.loads(run("report", str(raw), "--json", "--save", str(shared), expected=1))
+    assert preview["markdown"].encode() == (shared / "report.md").read_bytes()
+    assert preview["case"] == json.loads((shared / "case.json").read_bytes())
     raw.unlink()
+    assert json.loads(run("replay", str(shared / "case.json"), "--json"))["outcome"] == "pass"
     assert b"index.collision" in run("rules", "index.collision")
     assert b"unsupported" in run("rules", "unknown", "--json", expected=4)
     assert b'"error"' in run("inspect", "-", "--json", expected=2, data=b"data: {\n\n")
@@ -133,6 +151,7 @@ def exercise(directory):
             command = [scripts / ("openai-api-tester" + suffix)]
             offline(label, command, folder)
             check(label, command, folder)
+            check(label + " local capture", command, folder, local=True)
         check("one-shot", ["uvx", "--python", sys.executable, "--from", wheel.as_uri(),
                            "openai-api-tester"], folder)
         check("checkout launcher", ["uv", "run", "--project", ROOT, "--locked",

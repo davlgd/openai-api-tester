@@ -4,11 +4,12 @@ import argparse
 from dataclasses import asdict
 import json
 import os
+from pathlib import Path
 import sys
 
-from . import cases
+from . import cases, sharing
 from .diagnostics import EXIT, POINTS, PROFILE, RULES, RULESET, VERSION, analyze
-from .recording import InputError, Unsupported, document, parse, read_input
+from .recording import InputError, Unsupported, document, local_name, parse, read_input
 from .samples import SAMPLES, sample_events, wire
 
 
@@ -39,32 +40,79 @@ def parser():
     replay = commands.add_parser("replay", help="reproduce a synthetic finding offline", allow_abbrev=False)
     replay.add_argument("input", help="case file or - for stdin")
     add_output(replay)
+    report = commands.add_parser("report", help="preview a Markdown summary and synthetic case",
+                                 allow_abbrev=False)
+    report.add_argument("input", help="recording file or - for stdin")
+    report.add_argument("--at", default="unknown", choices=POINTS)
+    report.add_argument("--save", metavar="DIRECTORY", help="create a new directory for the reviewed files")
+    add_output(report)
+    web = commands.add_parser("web", help="open a private local capture server", allow_abbrev=False)
+    web.add_argument("--local", action="store_true", required=True, help="listen on loopback only")
+    web.add_argument("--port", type=int, default=9000)
     sample = commands.add_parser("sample", help="print a synthetic SSE recording", allow_abbrev=False)
     sample.add_argument("name", choices=SAMPLES)
     return top
 
 
-def output_file(path: str, data: bytes):
-    if path == "-" or path.startswith(("//", "\\\\")) or "://" in path:
+def local_target(path: str):
+    if path == "-" or not local_name(path):
         raise InputError("Choose a new local file.")
+
+
+def remove_created(path, created):
+    try:
+        if os.path.samestat(created, os.stat(path, follow_symlinks=False)):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
+def output_file(path: str, data: bytes):
+    local_target(path)
     created = None
     try:
         with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
             created = os.fstat(stream.fileno())
             stream.write(data)
+        return created
     except (OSError, KeyboardInterrupt) as error:
         if created is not None:
-            try:
-                if os.path.samestat(created, os.stat(path, follow_symlinks=False)):
-                    os.unlink(path)
-            except OSError:
-                pass
+            remove_created(path, created)
         if isinstance(error, KeyboardInterrupt):
             raise
         raise InputError("Cannot write the output. Choose a new writable file.") from None
 
 
+def save_report(directory, result):
+    local_target(directory)
+    dest = Path(directory)
+    try:
+        dest.mkdir(mode=0o700)
+    except OSError:
+        raise InputError("Choose a new writable directory for the report.") from None
+    report = dest / "report.md"
+    created = None
+    try:
+        created = output_file(str(report), result["markdown"].encode("utf-8"))
+        if result["case"]:
+            raw = json.dumps(result["case"], indent=2) + "\n"
+            output_file(str(dest / "case.json"), raw.encode("utf-8"))
+    except (InputError, KeyboardInterrupt):
+        if created is not None:
+            remove_created(report, created)
+        try:
+            dest.rmdir()
+        except OSError:
+            pass
+        raise
+
+
 def dispatch(args):
+    if args.command == "report":
+        result = sharing.preview(analyze(parse([read_input(args.input)]), args.at))
+        if args.save is not None:
+            save_report(args.save, result)
+        return result
     if args.command == "rules":
         if args.rule is not None and args.rule not in RULES:
             raise Unsupported("Unknown diagnostic rule.")
@@ -86,6 +134,8 @@ def dispatch(args):
 
 
 def describe(report):
+    if report.get("operation") == "report":
+        return sharing.render(report)
     if "rules" in report:
         return "\n\n".join(f"{key}\n{value['expected']}\nLimit: {value['limit']}\nNext check: {value['next_check']}"
                             for key, value in report["rules"].items())
@@ -115,6 +165,12 @@ def run(argv):
     machine = "--json" in argv
     try:
         args = parser().parse_args(argv)
+        if args.command == "web":
+            if not 0 <= args.port <= 65535:
+                raise InputError("Expected a port between 0 and 65535.")
+            from .capture import start_local
+            start_local(args.port)
+            return 0
         if args.command == "sample":
             sys.stdout.buffer.write(wire(sample_events(args.name)))
             sys.stdout.buffer.flush()
