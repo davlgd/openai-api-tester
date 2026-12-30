@@ -1,37 +1,43 @@
 # OpenAI API Tester
 
-Send a request to an OpenAI-compatible API and inspect the response in your browser. The tester supports model discovery, embeddings, Chat Completions and four Responses operations.
+Inspect a recorded response offline or send a request to an OpenAI-compatible API from your browser. The tester supports model discovery, embeddings, Chat Completions and four Responses operations.
 
-[Roadmap](https://github.com/davlgd/openai-api-tester/blob/main/ROADMAP.md) · [How to report a problem](https://github.com/davlgd/openai-api-tester/blob/main/CONTRIBUTING.md#report-a-problem)
+[Offline guide](https://github.com/davlgd/openai-api-tester/blob/main/docs/offline.md) · [Roadmap](https://github.com/davlgd/openai-api-tester/blob/main/ROADMAP.md) · [How to report a problem](https://github.com/davlgd/openai-api-tester/blob/main/CONTRIBUTING.md#report-a-problem)
 
 ## Installation
 
-To install the necessary dependencies, use the `uv` package manager:
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.3.0). In a fresh virtual environment, install the downloaded wheel.
 
-```bash
-uv tool install openai-api-tester
-openai-api-tester
+```sh
+python -m pip install ./openai_api_tester-0.3.0-py3-none-any.whl
+openai-api-tester --version
 ```
 
-or `pipx`:
+The first install may download dependencies. The commands below work offline after installation. Older package index builds may only include the web interface.
 
-```bash
-pipx install openai-api-tester
-openai-api-tester
+## Inspect a recording
+
+```sh
+openai-api-tester sample collision > collision.sse
+openai-api-tester inspect collision.sse --at client-input
 ```
 
-You can also launch the application one-shot:
-
-```bash
-uvx  openai-api-tester
-pipx run openai-api-tester
-```
+The sample exits with **1**. Event 4 assigns a second item to the index first claimed at event 3. [Read the evidence, export a case and replay it](https://github.com/davlgd/openai-api-tester/blob/main/docs/offline.md).
 
 ## Using the web tester
 
-Open `http://localhost:9000`, set the destination, select an operation and review the request before sending. To listen on loopback only, set `OAT_LOCAL_PORT` to an available port such as `9000`. The normal launcher still listens on all interfaces. In development, setting `OAT_LOCAL_PORT` also turns off automatic reload.
+Run `openai-api-tester` without arguments. Open `http://localhost:9000`, set the destination, select an operation and review the request before sending. To listen on loopback only, set `OAT_LOCAL_PORT` to an available port such as `9000`. The normal launcher still listens on all interfaces. In development, setting `OAT_LOCAL_PORT` also turns off automatic reload.
 
-The browser remembers the server settings and edited bodies. **Bodies are shared across destinations for the same operation.** Check the body after switching servers. Select **Saved forms → Clear saved forms** to remove those entries. The tester does not save the bearer token. The next minor release will make body storage opt-in.
+### Saved forms
+
+The browser remembers the server settings. Enter the host and port separately. A base path such as `/gateway` is optional. Paths use slash-separated letters, digits and `._~-`, without queries or credentials.
+
+- Unsaved bodies stay in this tab while you switch operations. Changing destination, clearing forms or reloading discards those edits. **Save this body here** keeps a plain-text copy for the current scheme, host, port, base path and operation. Uncheck it to remove the saved copy. If another tab saves different text, choose whether to replace it or select **Forget saved copy**.
+- Changing the destination clears the token and response ID, then loads the matching draft or a fresh example. The tester never saves the token field. Keep secrets out of saved bodies.
+- **Review old drafts** displays unscoped drafts as text. **Delete old drafts** removes them. Old drafts never populate a request automatically.
+- **Saved forms → Clear saved forms** removes server settings and all tester drafts from this browser. It also clears the token and response ID in this tab. Check for storage warnings before leaving a shared device.
+
+### Response limits
 
 The response panel distinguishes empty responses, JSON, HTTP errors and event streams. It closes event streams at the headers. Upstream reads have a 90-second deadline and a 2 MiB limit on both wire and decoded data. Error previews stop at 20,000 bytes. Keep private data out of screenshots and public reports.
 

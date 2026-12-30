@@ -6,9 +6,9 @@ Our goal is to take a failure like this from a private recording to a small, sha
 
 [Current web tester](README.md) · [Worked example](docs/diagnostic-cases.md) · [Milestones](https://github.com/davlgd/openai-api-tester/milestones) · [Reporting a problem](CONTRIBUTING.md)
 
-## Planned milestones
+## Milestones
 
-The versions below describe a proposed sequence. The diagnostic commands are design proposals. Each milestone has a demonstration that can change what we prioritize next.
+The [offline guide](docs/offline.md) covers the released commands through 0.3.0. Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
 
 | Target | What you will be able to do |
 | --- | --- |

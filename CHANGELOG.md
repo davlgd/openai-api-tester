@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+### Added
+
+- Inspect a Responses event stream from a file or standard input. See both sides of the first conflict, the byte ranges and the limits of the recording.
+- Explore three bundled samples, look up individual rules and replay a synthetic collision case offline. Scripts can use versioned JSON reports and documented exit codes.
+
+### Changed
+
+- Request bodies now stay in the tab unless you opt in for a destination and operation. Review or delete old drafts without assigning them to a server.
+- Enter the base path separately. Changing destinations clears the bearer token and response ID.
+
+### Fixed
+
+- Discard stale forms while a new operation loads and distinguish proxy connection failures in the response panel.
+
 ## [0.2.1] - 2026-12-30
 
 ### Fixed
@@ -77,7 +93,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/davlgd/openai-api-tester/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/davlgd/openai-api-tester/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/davlgd/openai-api-tester/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/davlgd/openai-api-tester/compare/v0.1.4...v0.1.5

@@ -1,0 +1,110 @@
+# Find the first conflict in a recording
+
+Two calls arrive with the same tool name and arguments. Is one a duplicate? The values alone cannot tell you. Start with the positions and identities of the two calls.
+
+[Install the tester](../README.md#installation) · [Read the evidence](#read-the-evidence) · [Record a local response](#record-a-local-response) · [Formats](#formats-and-limits)
+
+## Try three recordings
+
+Run these commands in a new private directory after installation. No model, account, server or network connection is needed. The samples contain invented values.
+
+```sh
+openai-api-tester sample collision > collision.sse
+openai-api-tester inspect collision.sse --at client-input
+```
+
+The second command exits with **1** because it found a conflict. The first lines identify both events. Byte positions are omitted here for readability.
+
+```text
+inspect | fail | 13 events
+index.collision at event 4 …
+Earlier evidence at event 3 …
+```
+
+| Recording | What to look for | Exit |
+| --- | --- | --- |
+| `collision` | A and B both claim output index zero. | 1 |
+| `control` | Two parallel calls have equal values and separate indexes. | 0 |
+| `cut` | The recording ends before the terminal event. | 3 |
+
+```sh
+openai-api-tester sample control | openai-api-tester inspect -
+openai-api-tester sample cut | openai-api-tester inspect -
+openai-api-tester rules index.collision
+```
+
+## Read the evidence
+
+Read the same bytes from a file or from standard input. Both commands produce the same JSON and return 1 for this sample.
+
+```sh
+openai-api-tester inspect collision.sse --at client-input --json
+openai-api-tester inspect - --at client-input --json < collision.sse
+```
+
+- **Event 3** establishes the owner of the slot. **Event 4** introduces a different item. `previous` and `at` carry the event numbers and byte ranges. Event numbers start at one. Byte offsets start at zero and exclude the end offset.
+- **Other conflicts** count subsequent contradictions that may follow from the first. They do not establish independent causes.
+- **Capture** records observed boundaries. A dispatched `response.incomplete` records a known ending. A missing terminal leaves the ending unknown. A final event without a blank line remains in `tail` with its byte range and has no event number.
+- **Gaps** list evidence limits. `unevaluated` names checks that still lack evidence. A proven conflict still fails if the stream ends early.
+
+`responses-sse/1` checks item indexes and references, item boundaries, argument fragments and completed output. It accepts a fresh index space after a new response starts. A restart during an open response leaves a gap. When sequence numbers are present, a gap suspends fragment reconstruction for the rest of that response. A decrease, or a repeated number introducing an unknown item, makes the response boundary unknown until another response starts. A repeated number with the current response ID on a progress or terminal event keeps the response identifiable. Direct contradictions between two observed completions still count. Rules compare argument strings exactly. They do not interpret the tool's input, run a tool, validate every event field or predict what a particular client returned.
+
+## Export and replay a case
+
+```sh
+openai-api-tester inspect collision.sse --at client-input --case-out example.json
+openai-api-tester replay example.json --json
+```
+
+Inspection still exits with 1. Replay exits with **0** when the expected collision reappears. This proves that the case reproduces the problem. [Checking a fix](diagnostic-cases.md#two-questions-for-a-maintainer) requires fresh output.
+
+The case contains four generated events. Names, calls and indexes are invented. The exporter keeps the two item types in order and checks the relationship again. Only collisions involving messages, reasoning items or function calls can use this template. Unsupported exports and existing output paths produce errors without replacing a file.
+
+## Record a local response
+
+Use a simulator you control. At its output, write the response body bytes before they leave the simulator. The following example also works with the bundled sample. For a local simulator, adapt the bounded read to its response body and set a read deadline on the connection.
+
+```sh
+openai-api-tester sample control > simulated.sse
+python - <<'PY'
+from pathlib import Path
+with Path("simulated.sse").open("rb") as source, Path("recording.sse").open("xb") as target:
+    remaining = 4 * 1024 * 1024
+    while remaining and (chunk := source.read(min(65536, remaining))):
+        target.write(chunk)
+        remaining -= len(chunk)
+    if not remaining:
+        print("Recording limit reached. The stream may continue.")
+PY
+openai-api-tester inspect recording.sse --at server-output
+```
+
+Record the **decoded HTTP body** as UTF-8 bytes. Exclude HTTP headers, request data, chunk framing and client-side reserialization. Preserve blank lines and line endings. Stop at the recording limit. Keep the directory private and remove raw recordings after the investigation.
+
+Choose `server-output`, `gateway-input`, `gateway-output` or `client-input` to match where you observed the bytes. Omit `--at` if unknown. One point tells you what arrived there. To attribute a change you need evidence on both sides of that change.
+
+## Formats and limits
+
+| Command | Machine format | Success means |
+| --- | --- | --- |
+| `inspect` | [Report](schemas/report-v1.json) | Supported checks passed on the observed stream. |
+| `rules` | [Rule catalog](schemas/rules-v1.json) | The requested checks are known. |
+| `inspect --case-out` | [Case](schemas/case-v1.json) on disk | The file was created. The exit code still describes the recording. |
+| `replay` | [Report](schemas/report-v1.json) | The expected evidence relationship reproduced. |
+
+Use `--json` to get one object on standard output, including [errors](schemas/error-v1.json). Human-readable errors go to standard error. Use `--help` separately. `sample` emits raw SSE bytes.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Pass |
+| 1 | Finding or mismatch |
+| 2 | Invalid input, exceeded limit or execution error |
+| 3 | Inconclusive evidence |
+| 4 | Unsupported profile, version, rule or export |
+| 130 | Interrupted by the user |
+
+A report identifies the analyzer, profile and rule set. Its schema describes the data shape. The reader also checks reference relationships, exact generated values, numeric types and required assertions. It never follows document links, opens referenced paths or loads code. Supply a local regular file or `-`, and keep inputs off network-mounted storage.
+
+**Bounds per input** are 4 MiB, 256 KiB per SSE event, 10,000 dispatched events, 120,000 JSON nodes and 48 nesting levels. Reading, framing and analysis each have a 10-second budget. Parsing rejects duplicate keys, non-finite numbers, malformed dispatched events and inconsistent event types. A named event without a JSON type leaves an evidence gap. A `[DONE]` marker alone does not establish completion. A structurally valid but unknown event leaves the result inconclusive unless a conflict is already established.
+
+[Back to the web tester](../README.md#using-the-web-tester) · [Report a problem](../CONTRIBUTING.md#report-a-problem)
