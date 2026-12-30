@@ -32,4 +32,6 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked python -m unittest discover -s tests -v
       - run: node --test tests/forms.test.mjs tests/capture.test.mjs
+      - run: uv run --locked python examples/verify/harness.py
+      - run: uv run --locked node examples/verify/harness.mjs
       - run: uv run --locked python tests/packages.py
