@@ -121,8 +121,12 @@ def read_run(raw):
         if not run.remaining_bytes or len(attempt.body) > run.remaining_bytes:
             raise InputError("Recorded data exceeds the response budget.")
         run.attempts.append(attempt)
-        if attempt.end == "byte_budget" and run.remaining_bytes:
+        # The reader stops at equality, even if a terminal occupies the
+        # very last byte. A later cancellation can change only the run stop.
+        if (attempt.end == "byte_budget") != (run.remaining_bytes == 0):
             raise InputError("Invalid recorded response budget.")
+        if attempt.end in ("redirect", "retry") and position == run.budget["requests"]:
+            raise InputError("A retry or redirect requires another request.")
         if attempt.end == "redirect":
             redirects += 1
         elif attempt.end == "retry":
@@ -132,13 +136,11 @@ def read_run(raw):
             retries = redirects = 0
         if retries > run.budget["retries"] or redirects > run.budget["redirects"]:
             raise InputError("Recorded retries or redirects exceed the budget.")
-    if not run.remaining_bytes and run.stop not in ("byte_budget", "cancelled", "deadline", "request_budget"):
-        raise InputError("A run cannot finish normally at the byte limit.")
     if run.stop == "byte_budget" and rows and run.attempts[-1].end != "byte_budget":
         raise InputError("The final attempt must record the byte stop.")
     if run.stop == "complete" and step != len(run.names):
         raise InputError("The completed run omits a required attempt.")
-    if run.stop == "request_budget" and len(rows) != run.budget["requests"]:
+    if run.stop == "request_budget" and (len(rows) != run.budget["requests"] or step == len(run.names)):
         raise InputError("Invalid recorded request budget.")
     if run.stop == "byte_budget" and run.remaining_bytes:
         raise InputError("Invalid recorded response budget.")

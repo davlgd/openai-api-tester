@@ -105,7 +105,7 @@ def consistent_stream(analysis):
             reasoning.add(slot)
         if item.kind == "message":
             opening = item.opening.value["item"]
-            if opening.get("role", "assistant") != "assistant" or opening.get("content", []) != []:
+            if opening.get("role", "assistant") != "assistant" or opening.get("content") not in (None, []):
                 return False
             final = message_parts(output[slot])
             if final is None or message_parts(item.closed.value["item"]) != final:
