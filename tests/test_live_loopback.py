@@ -84,7 +84,9 @@ def plan(url, *names, **options):
 
 class LoopbackTests(unittest.TestCase):
     def test_preview_budget_and_unapproved_redirect(self):
-        with simulator() as (target, traffic, _, _), patch.dict(os.environ, {"OAT_API_KEY": MARKER}):
+        settings = {"OAT_API_KEY": MARKER, "NO_PROXY": "", "no_proxy": "",
+                    "http_proxy": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1"}
+        with simulator() as (target, traffic, _, _), patch.dict(os.environ, settings):
             selected = plan(target + "/v1", "models", "basic", retries=1, redirects=1)
             self.assertEqual(selected.preview()["max_attempts"], 3)
             zero = asyncio.run(live.execute(plan(target, "models", requests=0)))

@@ -171,13 +171,20 @@ def observation(attempt):
             return "invalid_stream", None
         if analysis.report["outcome"] == "fail":
             return "conflict", analysis
-    if attempt.end != "complete":
-        return attempt.end, analysis
+    # A decisive HTTP status survives an incomplete or encoded error page.
+    # An expected error probe still needs the JSON object as evidence.
+    if attempt.end == "retry":
+        return "retry", None
     if code in (405, 501):
         return "unsupported", None
     if code in (401, 403):
         return "access_denied", None
-    if name == "error" and code in (400, 422) and attempt.media == "json":
+    expected_error = name == "error" and code in (400, 422)
+    if code is not None and code >= 400 and not expected_error:
+        return "http_error", None
+    if attempt.end != "complete":
+        return attempt.end, analysis
+    if expected_error and attempt.media == "json":
         try:
             data = document(bytes(attempt.body))
         except InputError:

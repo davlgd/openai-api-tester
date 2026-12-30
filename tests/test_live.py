@@ -148,10 +148,13 @@ class PlannerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp) / "private"
             command = args("basic", extra=["--execute", "--save-private", str(dest)])
-            with patch.object(live, "execute", side_effect=InputError("Cannot initialize.")):
-                cli_result(command, 2)
+            with patch.object(live.httpx, "AsyncClient", side_effect=OSError(SECRET)):
+                result = cli_result(command, 2)
+                self.assertIn("Cannot initialize the connection", result["message"])
             self.assertFalse(dest.exists())
-            record = run_record.Run(("basic",), plan("basic").budget, stop="cancelled")
+            body = bytearray(answer(message(SECRET)).content)
+            attempt = run_record.Attempt("basic", 200, "json", "complete", body)
+            record = run_record.Run(("basic",), plan("basic").budget, [attempt])
             for replace in (False, True):
                 def faulty_open(*a, **kw):
                     original = open(*a, **kw)
@@ -169,11 +172,24 @@ class PlannerTests(unittest.TestCase):
                 with patch.object(live, "execute", return_value=record), patch(
                     "src.live_cli.open", side_effect=faulty_open, create=True
                 ):
-                    cli_result(command, 2)
+                    result = cli_result(command, 2)
+                    validate("error", result)
+                    self.assertIn("model_choice", result["message"])
+                    self.assertIn("HTTP 200", result["message"])
                 if replace:
                     self.assertEqual(dest.read_bytes(), b"keep")
                 else:
                     self.assertFalse(dest.exists())
+
+    def test_cancelled_conflict_keeps_exit_130_on_reopening(self):
+        attempt = run_record.Attempt("stream", 200, "sse", "cancelled",
+                                     bytearray(wire(sample_events("collision")[:4])))
+        run = run_record.Run(("stream",), plan("stream").budget, [attempt], stop="cancelled")
+        with tempfile.TemporaryDirectory() as temp, patch.object(live, "execute", return_value=run):
+            dest = str(Path(temp) / "private")
+            report = cli_result(args("stream", extra=["--execute", "--save-private", dest]), 130)
+            self.assertEqual(report["outcome"], "fail")
+            self.assertEqual(cli_result(["inspect-run", dest], 130), report)
 
     def test_target_validation(self):
         for target in ("https://service.invalid/v1", "http://127.0.0.1:8000/v1", "http://[::1]:8000"):
@@ -330,6 +346,98 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["outcome"], "pass")
         self.assertEqual(report["attempts"][0]["stop"], "complete")
 
+    async def test_decisive_status_survives_a_short_or_encoded_body(self):
+        for code, status, outcome in ((404, "http_error", "error"), (501, "unsupported", "unsupported")):
+            reply = httpx.Response(code, content=b"sample page")
+            report = await self.observed(plan("basic", bytes=4), [reply])
+            self.assertEqual(report["attempts"][0]["status"], status)
+            self.assertEqual(report["attempts"][0]["stop"], "byte_budget")
+            self.assertEqual(report["outcome"], outcome)
+        reply = httpx.Response(501, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b""))
+        report = await self.observed(plan("basic"), [reply])
+        self.assertEqual(report["attempts"][0]["stop"], "unexpected_encoding")
+        self.assertEqual(report["outcome"], "unsupported")
+        reply = httpx.Response(422, json={"error": {"message": "invalid"}})
+        report = await self.observed(plan("error", bytes=2), [reply])
+        self.assertEqual(report["outcome"], "inconclusive")
+
+    async def test_only_a_possible_followup_can_be_selected(self):
+        for code in (429, 503):
+            report = await self.observed(plan("basic", requests=1, retries=1), [httpx.Response(code)])
+            self.assertEqual(report["attempts"][0]["status"], "http_error")
+            self.assertEqual(report["outcome"], "error")
+        for location in ("https://host:bad/", "/gateway/v1/responses/"):
+            reply = httpx.Response(307, headers={"Location": location})
+            count = 1 if location.startswith("/") else 3
+            report = await self.observed(plan("basic", requests=count, redirects=1), [reply])
+            self.assertEqual(report["attempts"][0]["http"], 307)
+            self.assertEqual(report["attempts"][0]["status"], "blocked_redirect")
+
+    async def test_interruption_during_close_keeps_the_decided_attempt(self):
+        for code, ending in ((200, "complete"), (307, "blocked_redirect"), (503, "retry")):
+            for failing in (False, True):
+                closing = asyncio.Event()
+                traffic = []
+
+                class Body(httpx.AsyncByteStream):
+                    async def __aiter__(self):
+                        yield stream(message()).content
+
+                    async def aclose(self):
+                        closing.set()
+                        try:
+                            await asyncio.Event().wait()
+                        finally:
+                            if failing:
+                                raise httpx.ReadError(SECRET)
+
+                def serve(request):
+                    traffic.append(request)
+                    return httpx.Response(code, headers=SSE, stream=Body())
+
+                job = asyncio.create_task(live.execute(plan("stream", "models", retries=1),
+                                                       transport=httpx.MockTransport(serve)))
+                await asyncio.wait_for(closing.wait(), 2)
+                job.cancel()
+                run = await asyncio.wait_for(job, 2)
+                self.assertEqual(run.stop, "cancelled")
+                self.assertEqual(len(traffic), 1)
+                self.assertEqual(run_record.read_run(run.raw()).attempts[0].end, ending)
+
+    async def test_payload_value_matters_independently_of_the_tool_name(self):
+        for raw in ('{"n":8}', '{"n":7.0}', '{"n":true}', '{"n":7,"extra":1}'):
+            item = {**tool(), "arguments": raw}
+            for name, response in (("tool", answer(item)), ("tool-stream", stream(item)),
+                                   ("structured", answer(message(raw))), ("tool-result", answer(message(raw)))):
+                report = await self.observed(plan(name), [response])
+                self.assertEqual(report["outcome"], "inconclusive")
+                self.assertEqual(report["attempts"][0]["status"], "model_choice")
+
+    async def test_failed_or_unrecognized_observations(self):
+        encoded = httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b""))
+        html = httpx.Response(200, text="<p>hello</p>", headers={"Content-Type": "text/html"})
+        invalid = httpx.Response(200, content=b"{", headers={"Content-Type": "application/json"})
+        malformed = httpx.Response(200, content=b"data: {\n\n", headers=SSE)
+        for name, response, status, outcome in (
+            ("basic", encoded, "unexpected_encoding", "error"),
+            ("stream", html, "unexpected_media", "inconclusive"),
+            ("models", httpx.Response(200, json={"data": []}), "empty_catalog", "inconclusive"),
+            ("basic", invalid, "invalid_json", "error"),
+            ("stream", malformed, "invalid_stream", "error"),
+            ("error", answer(message()), "error_not_observed", "inconclusive"),
+        ):
+            report = await self.observed(plan(name), [response])
+            self.assertEqual(report["attempts"][0]["status"], status)
+            self.assertEqual(report["outcome"], outcome)
+
+    async def test_client_ignores_ambient_settings_and_verifies_certificates(self):
+        with patch.object(live.httpx, "AsyncClient", wraps=httpx.AsyncClient) as constructor:
+            await self.observed(plan("basic"), [answer(message())])
+        options = constructor.call_args.kwargs
+        self.assertIs(options["trust_env"], False)
+        self.assertIs(options["verify"], True)
+        self.assertIs(options["follow_redirects"], False)
+
     async def test_terminal_ends_the_observation_despite_an_open_connection(self):
         raw = stream(message()).content
         closed = asyncio.Event()
@@ -345,13 +453,18 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
 
         log = logging.getLogger("httpx")
         prior = log.level
+        output = StringIO()
+        handler = logging.StreamHandler(output)
+        log.addHandler(handler)
         try:
             log.setLevel(logging.INFO)
             result = await self.observed(plan("stream", bytes=len(raw) + 2), [
                 httpx.Response(200, stream=Open(), headers=SSE),
             ])
             self.assertEqual(log.level, logging.INFO)
+            self.assertEqual(output.getvalue(), "")
         finally:
+            log.removeHandler(handler)
             log.setLevel(prior)
         self.assertTrue(closed.is_set())
         self.assertEqual(result["outcome"], "pass")
@@ -560,7 +673,9 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(live, "network_time", side_effect=lambda: clock() + elapsed):
             run = await live.execute(plan("basic", seconds=1), transport=httpx.MockTransport(reply))
         self.assertEqual(run.stop, "deadline")
+        self.assertEqual(run.attempts[0].end, "complete")
         result = live_results.summarize(run_record.read_run(run.raw()))
+        self.assertEqual(result["attempts"][0]["status"], "observed")
         self.assertEqual(result["outcome"], "error")
         self.assertEqual(result["remaining"]["milliseconds"], 0)
 

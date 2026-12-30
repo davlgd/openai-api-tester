@@ -43,16 +43,18 @@ async def request(client, run, attempt, url, data, headers, redirects, retries):
         if not 100 <= code <= 599:
             return
         attempt.status = code
+        can_repeat = len(run.attempts) < run.budget["requests"]
         if 300 <= code < 400:
             # One trailing slash at the original destination is the sole
             # approved redirect. Never construct a URL from a response value.
             expected = (url + "/", urlsplit(url).path + "/")
-            if (code in (307, 308) and redirects and response.headers.get("location") in expected):
+            if (code in (307, 308) and redirects and can_repeat
+                    and response.headers.get("location") in expected):
                 attempt.end = "redirect"
             else:
                 attempt.end = "blocked_redirect"
             return
-        if code in (429, 503) and retries:
+        if code in (429, 503) and retries and can_repeat:
             attempt.end = "retry"
             return
         if code in (401, 403):
@@ -119,7 +121,7 @@ async def perform(plan, client, run, headers, deadline):
             try:
                 await request(client, run, attempt, url, data, headers, redirects, retries)
             except asyncio.CancelledError:
-                if run.stop == "complete":
+                if run.stop == "complete" and attempt.end == "transport":
                     attempt.end = interruption(deadline) or "cancelled"
                 raise
             except Exception as exc:
@@ -127,7 +129,9 @@ async def perform(plan, client, run, headers, deadline):
                     return  # Keep a byte stop or authorization failure across close errors.
                 stopped = interruption(deadline)
                 if stopped or (attempt.end == "transport" and isinstance(exc, httpx.TimeoutException)):
-                    run.stop = attempt.end = stopped or "deadline"
+                    run.stop = stopped or "deadline"
+                    if attempt.end == "transport":
+                        attempt.end = run.stop
                     return
                 if not isinstance(exc, (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError)):
                     raise
@@ -137,7 +141,9 @@ async def perform(plan, client, run, headers, deadline):
                 return
             stopped = interruption(deadline)
             if stopped:
-                run.stop = attempt.end = stopped
+                run.stop = stopped
+                if attempt.end == "transport":
+                    attempt.end = stopped
                 return
             if attempt.end == "redirect":
                 redirects -= 1
@@ -153,6 +159,15 @@ async def execute(plan, *, transport=None):
     if run.halted():
         return run
     headers = credentials(plan)
+
+    async def record_redirect(response):
+        # The client may parse Location before returning even when following
+        # is disabled. Start closed, then authorize the exact route in request().
+        if 300 <= response.status_code < 400:
+            attempt = run.attempts[-1]
+            attempt.status = response.status_code
+            attempt.end = "blocked_redirect"
+
     # The default client info log includes the destination and request path.
     levels = {log: log.level for log in map(logging.getLogger, ("httpx", "httpcore"))}
     for log in levels:
@@ -162,7 +177,8 @@ async def execute(plan, *, transport=None):
     try:
         async with asyncio.timeout_at(deadline):
             async with httpx.AsyncClient(trust_env=False, follow_redirects=False, verify=True,
-                                         timeout=plan.budget["seconds"], transport=transport) as client:
+                                         timeout=plan.budget["seconds"], transport=transport,
+                                         event_hooks={"response": [record_redirect]}) as client:
                 await perform(plan, client, run, headers, deadline)
     except TimeoutError:
         if run.stop == "complete":
