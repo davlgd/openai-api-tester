@@ -55,11 +55,13 @@ The [candidate definition](schemas/expect-v1.json) pins `oat.expect/1`, `respons
 
 Use this binding only for converters with a defined output order. It supports a single response consisting of 1–64 function calls. If the harness cannot establish that contract, use [inspection](offline.md) instead. Multiple response attempts leave the mapping uncertain.
 
+The 64-call limit and 8,192-character limit per argument are independent ceilings. All arguments must also fit together in a single 256 KiB completion event. For example, 32 calls of 8,192 ASCII characters already fill that budget before the envelope. The loader rejects definitions whose smallest possible output exceeds the limit. Longer IDs, escaping, non-ASCII text or extra fields can still push an actual event over the limit.
+
 ### Evidence that matters
 
 - **Opening.** A supplied response state must be queued or in progress. Its initial output, if present, must be empty. A supplied call status must indicate work in progress on opening and completion on closing.
 - **Arguments.** Each expected string must contain a bounded JSON object. The comparison uses the exact string, including whitespace and key order.
-- **Failure.** An explicit failure state, error object or nonempty incomplete response details contradict success, including in an earlier progress event. A stream-level `error` event can occur outside a response. Null error and incomplete fields are allowed.
+- **Failure.** An explicit failure state, error object or nonempty incomplete response details contradict success, including in an earlier progress event. A stream-level `error` event can occur outside a response. A failed or incomplete terminal also counts outside an open response if no attempt is visible or its ID matches the sole observed response. A terminal with a different ID leaves the link unknown. Null error and incomplete fields are allowed.
 - **Completion.** A missing final status prevents a pass but cannot hide a missing call or altered value in the final array. Unknown status values leave a gap. A missing optional call status is allowed.
 
 ## Use in CI
