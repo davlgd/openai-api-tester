@@ -563,6 +563,47 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(inspect(self.data, True)["finding"],
                          {"reason": "attempt_count", "event": 16, "previous": None})
 
+    def test_a_missing_input_on_an_empty_turn_cannot_hide_a_later_missing_turn(self):
+        wanted = deepcopy(EXPECTED)
+        wanted["attempts"][-1] = {"turn": "T3", "via": "initial", "status": "completed", "operations": []}
+        wanted = session_data.expectations(json.dumps(wanted).encode())
+        del self.rows[13:]
+        for value in ("result-b", "missing"):
+            self.rows[12]["inputs"][1] = value
+            report = session_checks.analyze(json.dumps(self.data).encode(), wanted)
+            self.assertEqual(report["finding"], {"reason": "attempt_count", "event": 13, "previous": None})
+        # T2's own attempts are still unknown. A recorded T3 is sufficient
+        # to remove the count conflict but cannot establish a full pass.
+        self.add("turn", "T3", mode="root", parent=None, inputs=[], previous_response=None)
+        self.add("attempt", "next", turn="T3", via="initial", previous=None, response=None)
+        self.add("end", "stop", attempt="next", status="completed")
+        report = session_checks.analyze(json.dumps(self.data).encode(), wanted)
+        self.assertEqual(report["outcome"], "inconclusive")
+
+    def test_a_missing_parent_after_an_empty_turn_can_explain_an_absent_attempt(self):
+        wanted = deepcopy(EXPECTED)
+        wanted["attempts"][2:] = [
+            {"turn": turn, "via": "initial", "status": "completed", "operations": []}
+            for turn in ("T2", "T3", "T4")
+        ]
+        wanted = session_data.expectations(json.dumps(wanted).encode())
+        del self.rows[13:]
+        self.add("turn", "T4", mode="history", parent="T3", inputs=[], previous_response=None)
+        self.add("attempt", "next", turn="T4", via="initial", previous=None, response=None)
+        self.add("end", "stop", attempt="next", status="completed")
+        report = session_checks.analyze(json.dumps(self.data).encode(), wanted)
+        self.assertEqual(report["outcome"], "inconclusive")
+        self.assertIsNone(report["finding"])
+        self.assertIn({"reason": "missing_attempt", "event": 13}, report["gaps"])
+        self.assertIn({"reason": "missing_parent", "event": 14}, report["gaps"])
+
+    def test_missing_completion_alone_blocks_a_pass(self):
+        self.rows.pop()
+        for verify in (True, False):
+            report = inspect(self.data, verify)
+            self.assertEqual(report["outcome"], "inconclusive")
+            self.assertEqual(report["gaps"], [{"reason": "missing_completion", "event": 16}])
+
     def test_missing_attempt_suffix_cannot_displace_a_failed_boundary(self):
         del self.rows[15:]
         self.assertEqual(inspect(self.data, True)["finding"],
@@ -677,9 +718,18 @@ class SessionTests(unittest.TestCase):
         for part in ({"schema": "unknown"}, {"ruleset": "unknown"}, {"profile": "unknown"}):
             with self.assertRaises(Unsupported):
                 inspect({**self.data, **part})
-        for change in ({"url": "private"}, {"events": self.rows * 2}):
-            with self.assertRaises(InputError):
-                inspect({**self.data, **change})
+        with self.assertRaisesRegex(InputError, "Duplicate event identifier"):
+            inspect({**self.data, "events": self.rows + [self.rows[-1]]})
+        with self.assertRaisesRegex(InputError, "Missing or unexpected fields"):
+            inspect({**self.data, "url": "private"})
+        for field in ("extra", "removed"):
+            data = deepcopy(self.data)
+            if field == "extra":
+                data["events"][-1]["extra"] = "value"
+            else:
+                del data["events"][-1]["status"]
+            with self.subTest(field=field), self.assertRaisesRegex(InputError, "Missing or unexpected fields"):
+                inspect(data)
         for index, key, value in [(0, "inputs", ["later"]), (4, "previous", "two"),
                                   (6, "index", False), (8, "attempt", "T1"),
                                   (12, "parent", "T2"), (12, "inputs", ["result-a"] * 65)]:
@@ -691,6 +741,25 @@ class SessionTests(unittest.TestCase):
         for part in ({"attempts": []}, {"run": "anything"}):
             with self.assertRaises(InputError):
                 session_data.expectations(json.dumps({**EXPECTED, **part}).encode())
+
+    def test_every_identifier_stays_out_of_the_three_session_views(self):
+        marker = "OAT-private-identifier-"
+        self.add("effect", "effect-event", execution="receipt-a", effect="external-effect")
+        wanted = deepcopy(EXPECTED)
+        identifiers = {"id", "turn", "parent", "attempt", "previous", "response", "previous_response",
+                       "call_id", "operation", "execution", "effect", "function", "arguments", "from", "to"}
+        for row in self.rows + wanted["attempts"] + wanted["transfers"]:
+            for key, value in row.items():
+                if key in identifiers and value is not None:
+                    row[key] = marker + value
+                if key in ("inputs", "operations"):
+                    row[key] = [marker + item for item in value]
+        definition = session_data.expectations(json.dumps(wanted).encode())
+        report = session_checks.analyze(json.dumps(self.data).encode(), definition)
+        self.assertEqual(report["outcome"], "pass")
+        self.assertEqual(report["operations"][0]["effect_evidence"], [18])
+        for view in (json.dumps(report), session_view.describe(report), session_view.timeline(report).decode()):
+            self.assertNotIn(marker, view)
 
     def test_static_timeline_matches_the_structural_graph(self):
         secret = '<script>private-secret</script>'
