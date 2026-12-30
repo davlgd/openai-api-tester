@@ -125,8 +125,9 @@ def expectations(raw):
                for key in ("attempts", "transfers")):
         raise InputError("Expected 1 to 64 attempts and transfers.")
     turns = {}
+    first_delivery = {}
     seen = set()
-    for row in obj["attempts"]:
+    for position, row in enumerate(obj["attempts"]):
         fields(row, {"turn", "via", "status", "operations"})
         identity(row["turn"])
         identifiers(row["operations"])
@@ -134,16 +135,19 @@ def expectations(raw):
             raise Unsupported("Unsupported route or status in session expectations.")
         if (row["turn"] in turns) == (row["via"] == "initial"):
             raise InputError("Each expected turn must start with one initial attempt.")
-        turns.setdefault(row["turn"], set()).update(row["operations"])
+        turns.setdefault(row["turn"], position)
+        for operation in row["operations"]:
+            first_delivery.setdefault((row["turn"], operation), position)
     for row in obj["transfers"]:
         fields(row, {"from", "to", "operations"})
         identity(row["from"])
         identity(row["to"])
         identifiers(row["operations"])
-        if (not row["operations"] or row["from"] not in turns or row["to"] not in turns
-                or list(turns).index(row["from"]) >= list(turns).index(row["to"])
-                or not set(row["operations"]) <= turns[row["from"]] or row["to"] in seen):
-            raise InputError("Expected a unique transfer of known operations to a later turn.")
+        destination = turns.get(row["to"])
+        if (not row["operations"] or destination is None or row["to"] in seen
+                or any(first_delivery.get((row["from"], op), destination) >= destination
+                       for op in row["operations"])):
+            raise InputError("Expected a unique transfer of operations delivered before the destination starts.")
         seen.add(row["to"])
     # A pass needs an opening and ending for every attempt, at least
     # one delivery per required operation and a result per distinct origin.

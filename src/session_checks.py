@@ -87,25 +87,23 @@ def check_attempts(graph, expected, sequence_gap):
     if not graph.complete:
         return
     prior = {}
-    placed = []
     for pos, attempt in enumerate(graph.attempts):
         actual = graph.rows[attempt]
         turn = actual["turn"]
         if turn not in graph.turns:
+            # The referenced turn is absent, but its recorded ID and route
+            # still constrain the possible placements of this attempt.
             graph.gap(attempt, "uncertain_attempt")
-            continue
         if actual["via"] in ("retry", "fallback"):
             observed = graph.by_id.get(actual["previous"])
             if turn in prior and observed and prior[turn] != observed:
                 graph.fail(attempt, "unexpected_parent_attempt", observed)
         prior[turn] = attempt
-        if sequence_gap:
-            placed.append(attempt)
-        elif pos < len(expected):
+        if not sequence_gap and pos < len(expected):
             for conflict in incompatible(graph, attempt, expected[pos]):
                 graph.fail(*conflict)
     if sequence_gap:
-        check_subsequence(graph, placed, expected)
+        check_subsequence(graph, graph.attempts, expected)
 
 
 def attempt_gaps(graph):
@@ -141,7 +139,7 @@ def suffix_matches(graph, expected, boundary, empty_turns):
     for attempt, wanted in zip(reversed(graph.attempts), reversed(remaining)):
         if attempt < boundary:
             break
-        if graph.rows[attempt]["turn"] in graph.turns and any(incompatible(graph, attempt, wanted)):
+        if any(incompatible(graph, attempt, wanted)):
             return False
     return True
 

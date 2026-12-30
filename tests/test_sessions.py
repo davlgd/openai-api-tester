@@ -322,6 +322,19 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(report["finding"], {"reason": "unexpected_parent_attempt", "event": 18, "previous": 14})
         self.rows[-2]["previous"] = "four"
         self.assertEqual(session_checks.analyze(json.dumps(self.data).encode(), wanted)["outcome"], "pass")
+        del self.rows[12]  # The attempts still identify T2, even though its turn record is missing.
+        self.assertEqual(session_checks.analyze(json.dumps(self.data).encode(), wanted)["outcome"], "inconclusive")
+        self.rows[-2]["previous"] = "three"
+        report = session_checks.analyze(json.dumps(self.data).encode(), wanted)
+        self.assertEqual(report["finding"], {"reason": "unexpected_parent_attempt", "event": 17, "previous": 13})
+
+    def test_session_reports_count_other_conflicts(self):
+        for name in ("extra1", "extra2"):
+            self.add("end", name, attempt="four", status="interrupted")
+        report = inspect(self.data)
+        self.assertEqual(report["additional_conflicts"], 1)
+        self.assertIn("Other conflicts · 1", session_view.describe(report))
+        self.assertIn("Other conflicts · 1", session_view.timeline(report).decode())
 
     def test_conflicting_completions_and_competing_starts(self):
         self.add("end", "extra", attempt="four", status="interrupted")
@@ -351,6 +364,33 @@ class SessionTests(unittest.TestCase):
                 wanted["attempts"][-1]["operations"] = link["operations"]
                 wanted["transfers"] = transfers
                 session_data.expectations(json.dumps(wanted).encode())
+
+    def test_transfer_requires_delivery_before_the_destination_starts(self):
+        wanted = deepcopy(EXPECTED)
+        attempts = wanted["attempts"]
+        attempts[1], attempts[2] = attempts[2], attempts[1]
+        # A is available before T2 starts. Only the later T1 retry supplies B.
+        with self.assertRaisesRegex(InputError, "transfer.*before the destination starts"):
+            session_data.expectations(json.dumps(wanted).encode())
+        wanted["transfers"][0]["operations"] = ["A"]
+        self.assertEqual(session_data.expectations(json.dumps(wanted).encode()), wanted)
+
+    def test_an_attempt_still_names_its_turn_when_the_turn_record_is_missing(self):
+        del self.rows[12]
+        self.assertEqual(inspect(self.data, True)["outcome"], "inconclusive")
+        self.rows[14].update(turn="T3", via="initial", previous=None)
+        report = inspect(self.data, True)
+        self.assertIn({"event": 15, "reason": "missing_turn"}, report["gaps"])
+        self.assertEqual(report["finding"], {"reason": "unexpected_attempt", "event": 15, "previous": None})
+        self.data["coverage"] = "partial"
+        self.assertEqual(inspect(self.data, True)["outcome"], "inconclusive")
+
+    def test_missing_turn_cannot_explain_a_later_missing_fallback(self):
+        del self.rows[-2:]
+        del self.rows[12]
+        result = inspect(self.data, True)
+        self.assertIn({"reason": "missing_turn", "event": 13}, result["gaps"])
+        self.assertEqual(result["finding"], {"reason": "attempt_count", "event": 14, "previous": None})
 
     def test_an_unrelated_missing_attempt_cannot_hide_a_lost_operation(self):
         del self.rows[2]
@@ -499,6 +539,12 @@ class SessionTests(unittest.TestCase):
         result = session_checks.analyze(json.dumps(self.data).encode(), wanted)
         self.assertEqual(result["finding"], {"reason": "unexpected_attempt", "event": 6, "previous": None})
         self.rows[5]["turn"] = "unknown"
+        result = session_checks.analyze(json.dumps(self.data).encode(), wanted)
+        # A missing target leaves a gap. The explicit ID still cannot
+        # occupy any slot after the initial T1 attempt in this definition.
+        self.assertIn({"reason": "missing_turn", "event": 6}, result["gaps"])
+        self.assertEqual(result["finding"], {"reason": "unexpected_attempt", "event": 6, "previous": None})
+        del self.rows[5]  # Only an unlinked end remains, with no attempt ID to place.
         result = session_checks.analyze(json.dumps(self.data).encode(), wanted)
         self.assertEqual(result["outcome"], "inconclusive")
 
