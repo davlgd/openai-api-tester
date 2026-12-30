@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+### Added
+
+- Follow recorded turns, retries, resumptions, fallbacks and tool results with `session`. Open a self-contained HTML timeline or consume the same links as JSON.
+- Track deliveries, execution receipts and external effects separately. Copied receipts count once. Hidden history and ambiguous matches stay visible.
+- Check attempt order, operation sets, completion boundaries and result transfers with `verify-session` and an independent expectation file.
+
+### Fixed
+
+- Keep decisive HTTP errors visible after a short read and retain a completed attempt if cleanup is interrupted. A follow-up requires room in the request budget.
+- Report malformed redirects without following them. When a private save fails after a run, the error includes a structural summary of the observed attempts.
+
+### Try it
+
+Run the paired examples in `examples/session`. The broken session drops one result at event 13. The corrected session carries both links into the second turn.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added
@@ -157,7 +174,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/davlgd/openai-api-tester/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/davlgd/openai-api-tester/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/davlgd/openai-api-tester/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/davlgd/openai-api-tester/compare/v0.4.0...v0.5.0
