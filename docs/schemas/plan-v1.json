@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private preview of a live plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "analyzer",
+    "outcome",
+    "operation",
+    "mode",
+    "target",
+    "model",
+    "steps",
+    "limits",
+    "max_attempts",
+    "use_token",
+    "save_private",
+    "warning"
+  ],
+  "properties": {
+    "schema": {"const":"oat.plan/1"},
+    "analyzer": {"type":"string","pattern":"^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "outcome": {"const":"pass"},
+    "operation": {"const":"live"},
+    "mode": {"const":"preview"},
+    "target": {"type":"string","minLength":1},
+    "model": {"type":["string","null"],"pattern":"^[A-Za-z0-9._:/-]{1,160}$"},
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scenario","method","path","max_output_tokens"],
+        "properties": {
+          "scenario": {"$ref":"#/$defs/scenario"},
+          "method": {"enum":["POST","GET"]},
+          "path": {"enum":["/models","/responses"]},
+          "max_output_tokens": {"oneOf":[{"type":"null"}, {"type":"integer","minimum":16,"maximum":1024}]}
+        }
+      },
+      "minItems": 1,
+      "maxItems": 8
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests","bytes","tokens","seconds","redirects","retries"],
+      "properties": {
+        "requests": {"type":"integer","minimum":0,"maximum":24},
+        "bytes": {"type":"integer","minimum":0,"maximum":2097152},
+        "tokens": {"type":"integer","minimum":16,"maximum":1024},
+        "seconds": {"type":"integer","minimum":1,"maximum":120},
+        "redirects": {"type":"integer","minimum":0,"maximum":1},
+        "retries": {"type":"integer","minimum":0,"maximum":2}
+      }
+    },
+    "max_attempts": {"type":"integer","minimum":0,"maximum":24},
+    "use_token": {"type":"boolean"},
+    "save_private": {"type":"boolean"},
+    "warning": {"type":"string","minLength":1}
+  },
+  "$defs": {"scenario":{"enum":["models","basic","stream","tool","tool-stream","tool-result","structured","error"]}}
+}
