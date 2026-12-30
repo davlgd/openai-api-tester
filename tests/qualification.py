@@ -30,8 +30,8 @@ except ImportError:
     raise SystemExit(2) from None
 
 CORPUS = ROOT / "examples" / "qualification"
-NAME = "evidence-15-c"
-DIGEST = "7b8119eefd9b463af76173e62d46c6f9e25d675d2ed22b9f73960a6c0c1a1210"
+NAME = "evidence-15-d"
+DIGEST = "888da8511b3fa200e88261dfaf01ae59fc0dbbe7b985109b44ff8688d57896df"
 # Pin the advertised limits separately. Changing a parser constant must not
 # silently change both the test data and the published qualification target.
 BOUNDARIES = {"bytes": 4 * 1024 * 1024, "event_bytes": 256 * 1024, "events": 10_000,
