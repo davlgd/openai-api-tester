@@ -7,7 +7,10 @@ from io import StringIO
 import json
 import logging
 import os
+from pathlib import Path
 import re
+import shutil
+import tempfile
 import ssl
 import unittest
 from unittest.mock import patch
@@ -105,12 +108,26 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Cannot encode request", await self.submit(token=token))
         self.assertEqual(len(self.calls), 3)
 
+    async def test_invalid_proxy_configuration(self):
+        with (patch.dict(os.environ, {"HTTPS_PROXY": "unsupported://127.0.0.1:8080"}, clear=True),
+              patch.object(server.httpx, "AsyncClient", CLIENT),
+              patch.object(CLIENT, "stream", side_effect=AssertionError("network")) as stream):
+            result = await self.submit()
+            self.assertIn("proxy scheme", result)
+            self.assertNotIn("may have been processed", result)
+            os.environ["HTTPS_PROXY"] = "http://proxy.invalid:80a"
+            result = await self.submit()
+            self.assertIn("proxy address", result)
+            self.assertNotIn("proxy.invalid", result)
+            stream.assert_not_called()
+
     async def test_transport_advice(self):
         for failure, message in [(httpx.InvalidURL, "Invalid destination"),
                                  (httpx.LocalProtocolError, "Invalid request"),
                                  (httpx.ReadError, "may have been processed"),
                                  (httpx.RemoteProtocolError, "may have been processed"),
-                                 (httpx.ConnectError, "Connection failed")]:
+                                 (httpx.ProxyError, "access to the destination"),
+                                 (httpx.ConnectError, "proxy address")]:
             def fail():
                 raise failure(SECRET)
             self.reply = fail
@@ -137,6 +154,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     async def test_multibyte_error_has_one_truncation_marker(self):
         self.reply = lambda: httpx.Response(400, text="é"*8 + "x"*22_000)
         self.assertEqual((await self.submit()).count("… (trun"), 1)
+        stream = Stream([("é" * 25_000).encode()])
+        self.reply = lambda: httpx.Response(400, stream=stream)
+        self.assertEqual((await self.submit()).count("é"), 10_000)
 
     async def test_non_finite_numbers_never_reach_the_wire_or_success_panel(self):
         for number in ("NaN", "Infinity", "-Infinity", "1e9999"):
@@ -204,7 +224,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             (503, "", b"", "HTTP 503"),
         ]:
             with self.subTest(status=status, media=media):
-                self.reply = lambda: httpx.Response(status, content=content, headers={"content-type": media})
+                self.reply = lambda: httpx.Response(
+                    status, stream=Stream([content] if content else []), headers={"content-type": media})
                 panel = await self.submit()
                 self.assertNotIn("<tag>", panel)
                 self.assertIn(match, panel)
@@ -329,6 +350,16 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(SECRET, await self.submit())
             await self.submit(headers={**UI, "Origin": "https://" + SECRET})
             await self.submit(body="{" + SECRET)
+            os.environ["SKIP_TLS_VERIFY"] = SECRET
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / (SECRET + ".pem")
+                shutil.copyfile(server.certifi.where(), path)
+                os.environ["CUSTOM_CA_BUNDLE"] = str(path)
+                os.environ["CLIENT_CERT_PATH"] = str(path)
+                # Read a real CA file but simulate loading a private client identity.
+                with patch.object(ssl.SSLContext, "load_cert_chain") as loaded:
+                    await self.submit()
+                    loaded.assert_called_once()
             os.environ["CUSTOM_CA_BUNDLE"] = "/missing/" + SECRET
             await self.submit()
         output = "\n".join(logs.output) + captured.getvalue()

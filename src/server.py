@@ -356,11 +356,15 @@ async def send_request(method, url, headers, json_body, ssl_context):
         if label:
             return format_error(label, "The connection closed before the response body was complete.")
         if isinstance(exc, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
-            detail = "Invalid destination. Use an HTTP or HTTPS URL."
+            detail = "Invalid destination or proxy address. Check the URL scheme and port."
+        elif isinstance(exc, ValueError):
+            detail = "Invalid connection configuration. Check the proxy scheme and request settings."
         elif isinstance(exc, httpx.LocalProtocolError):
             detail = "Invalid request. Check the URL and bearer token."
+        elif isinstance(exc, httpx.ProxyError):
+            detail = "Proxy connection failed. Check authentication and access to the destination."
         elif isinstance(exc, httpx.ConnectError):
-            detail = "Connection failed. Check the hostname, port and TLS settings."
+            detail = "Connection failed. Check the destination, proxy address and TLS settings."
         else:
             detail = "No response received. The request may have been processed. Check before retrying."
         return format_error("Request failed", detail)
