@@ -37,15 +37,8 @@ def synthetic(kinds, point, producer=VERSION):
 
 
 def export_case(analysis: Analysis) -> dict:
-    finding = analysis.report["finding"]
-    if not finding or finding["rule"] != "index.collision":
-        raise Unsupported("Only a supported collision can be exported.")
-    evidence = [analysis.recording.events[finding[k]["event"] - 1] for k in ("previous", "at")]
-    kinds = [event.value["item"].get("type") for event in evidence]
-    case = synthetic(kinds, analysis.report["capture"]["point"])
-    if replay(case)["outcome"] != "pass":
-        raise Unsupported("The synthetic example lost the finding.")
-    return case
+    from .sharing import reduce_case
+    return reduce_case(analysis)
 
 
 def canonical(obj):
