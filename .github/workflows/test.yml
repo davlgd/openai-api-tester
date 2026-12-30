@@ -34,4 +34,5 @@ jobs:
       - run: node --test tests/forms.test.mjs tests/capture.test.mjs
       - run: uv run --locked python examples/verify/harness.py
       - run: uv run --locked node examples/verify/harness.mjs
+      - run: uv run --locked python tests/qualification.py --repeat 7
       - run: uv run --locked python tests/packages.py
