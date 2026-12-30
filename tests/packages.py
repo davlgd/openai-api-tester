@@ -191,7 +191,7 @@ def offline(label, command, folder, python):
     assert scored.returncode == 0, (label, scored.returncode, scored.stderr[:160])
     assert marker.exists() and not scored.stderr
     scores = json.loads(scored.stdout)
-    assert scores["qualified"] and scores["analyzer"] == "0.9.0"
+    assert scores["qualified"] and scores["analyzer"] == "0.9.1"
     assert scores["observed"]["failure"] == {"fail": 15}
     print(f"PASS {label} · full qualification with sockets blocked", flush=True)
     for name, code, events in [("occupied-slot-failure", 1, 13), ("parallel", 0, 13),
