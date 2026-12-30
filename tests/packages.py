@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
@@ -131,6 +132,16 @@ def offline(label, command, folder):
     assert b"unsupported" in run("inspect", "-", "--json", expected=4, data=chat)
     raw.write_bytes(chat)
     assert json.loads(run("compare", str(raw), "-", *flags, data=chat))["wire"] == "equal"
+    demo = ROOT / "examples/verify"
+    expected = demo / "expected.json"
+    assert json.loads(run("replay", str(demo / "archive.json"), "--json"))["outcome"] == "pass"
+    for variant, code in [("collision", 1), ("lost", 1), ("swapped", 1), ("cut", 3), ("fixed", 0)]:
+        candidate = subprocess.check_output([sys.executable, demo / "convert.py", variant],
+                                            env=env, cwd=folder, timeout=15)
+        result = run("verify", "-", "--expect", str(expected), "--json", data=candidate, expected=code)
+        raw.write_bytes(candidate)
+        assert result == run("verify", str(raw), "--expect", str(expected), "--json", expected=code)
+        assert json.loads(result)["outcome"] == {0: "pass", 1: "fail", 3: "inconclusive"}[code]
     raw.unlink()
     assert json.loads(run("replay", str(shared / "case.json"), "--json"))["outcome"] == "pass"
     assert b"index.collision" in run("rules", "index.collision")
@@ -147,9 +158,25 @@ def offline(label, command, folder):
     print(f"PASS {label} · offline commands with sockets blocked", flush=True)
 
 
+def check_sources(source):
+    """The unpacked distribution must contain the same examples as the checkout."""
+    extensions = {".py", ".md", ".json", ".mjs", ".sse"}
+    paths = [p for d in ("examples", "docs", "tests") for p in (ROOT / d).rglob("*")
+             if p.is_file() and p.suffix in extensions]
+    with tarfile.open(source, "r:gz") as archive:
+        for path in paths:
+            name = path.relative_to(ROOT).as_posix()
+            member = archive.getmember(source.name.removesuffix(".tar.gz") + "/" + name)
+            assert member.isfile(), name
+            with archive.extractfile(member) as saved:
+                assert saved.read() == path.read_bytes(), name
+    print(f"PASS source · {len(paths)} matching examples, guides, schemas and tests", flush=True)
+
+
 def exercise(directory):
     wheel, = directory.glob("*.whl")
     source, = directory.glob("*.tar.gz")
+    check_sources(source)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         for label, pkg in [("wheel", wheel), ("source", source)]:

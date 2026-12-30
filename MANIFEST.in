@@ -1,2 +1,6 @@
 recursive-include src/static *
 recursive-include src/templates *
+include CHANGELOG.md CONTRIBUTING.md ROADMAP.md dev.py uv.lock
+recursive-include docs *.md *.json
+recursive-include tests *.py *.mjs
+recursive-include examples *.py *.json *.mjs *.md *.sse
