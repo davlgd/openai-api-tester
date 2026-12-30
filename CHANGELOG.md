@@ -4,6 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+### Added
+
+- Start `web --local` to inspect a Responses stream from the request form. Jump between the first conflict, the earlier evidence and argument fragments.
+- Preview a Markdown report and a separate synthetic case with `report`. Save only after reviewing the prepared files.
+- Try the local example without contacting the configured destination. Local mode keeps browser settings and saved drafts separate from the capture session.
+
+### Changed
+
+- Withhold the synthetic case if it would change how the two calls are related. A structural summary remains available.
+
+### Fixed
+
+- Withhold cross-gap collisions when a missing response boundary could explain the new item. Identify every check affected by a sequence gap.
+- Keep saving disabled after a failed deletion.
+- Explain missing proxy support without displaying the proxy address.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added
@@ -93,7 +111,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/davlgd/openai-api-tester/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/davlgd/openai-api-tester/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/davlgd/openai-api-tester/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/davlgd/openai-api-tester/compare/v0.1.5...v0.2.0
