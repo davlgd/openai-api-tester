@@ -70,6 +70,7 @@ def parser():
                                  allow_abbrev=False)
     verify.add_argument("input", help="candidate recording file or - for stdin")
     verify.add_argument("--expect", required=True, metavar="FILE", help="separate trusted test definition")
+    verify.add_argument("--at", default="unknown", choices=POINTS, help="observation point")
     add_output(verify)
     live_cli.register(commands, add_output)
     for operation, description in (("session", "inspect related turns, attempts and receipts offline"),
@@ -170,7 +171,7 @@ def dispatch(args):
         return live_cli.dispatch(args, save_report)
     if args.command == "verify":
         calls = trusted_definition(args, expectations.load)
-        return verification.verify(calls, read_input(args.input))
+        return verification.verify(calls, read_input(args.input), point=args.at)
     if args.command == "compare":
         return compare_inputs(args)
     if args.command == "report":
