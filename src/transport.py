@@ -30,8 +30,10 @@ async def read_body(response: httpx.Response, limit: int, *, stop_at=None) -> Bo
     if response.is_stream_consumed:
         # Some in-process transports provide an already decoded response.
         content = response.content
-        end = stop_at(content) if stop_at and len(content) <= limit else None
-        return Body(content[:end or limit], len(content) > limit)
+        end = stop_at(content[:limit]) if stop_at else None
+        if end is not None:
+            return Body(content[:end])
+        return Body(content[:limit], len(content) > limit)
     coding = response.headers.get("content-encoding", "").lower().strip()
     if coding in ("", "identity"):
         decoder = None
@@ -45,6 +47,17 @@ async def read_body(response: httpx.Response, limit: int, *, stop_at=None) -> Bo
         # A buffered transport can yield repeatedly without yielding control.
         await asyncio.sleep(0)
         seen += len(chunk)
+        if not decoder and stop_at:
+            # Bytes already buffered beyond the first terminal must not affect
+            # the result. Inspect the permitted prefix before rejecting overflow.
+            cap = min(RESPONSE_LIMIT, limit)
+            data.extend(chunk[:cap - len(data)])
+            end = stop_at(data)
+            if end is not None:
+                return Body(bytes(data[:end]))
+            if seen > cap:
+                return Body(bytes(data), True)
+            continue
         if seen > RESPONSE_LIMIT:
             return Body(bytes(data), True)
         remaining = limit + 1 - len(data)
@@ -57,11 +70,6 @@ async def read_body(response: httpx.Response, limit: int, *, stop_at=None) -> Bo
             return Body(bytes(data[:limit]), True)
         if decoder and decoder.unused_data:
             raise EncodingError
-        if not decoder and stop_at:
-            # An encoded response must first pass the full decoder checks.
-            end = stop_at(data)
-            if end is not None:
-                return Body(bytes(data[:end]))
     if decoder and seen and not decoder.eof:
         raise EncodingError
     return Body(bytes(data))
