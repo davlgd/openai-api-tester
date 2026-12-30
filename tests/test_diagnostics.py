@@ -254,6 +254,81 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(finding["previous"]["event"], 3)
         self.assertEqual(finding["at"]["event"], 5)
 
+    def test_before_numbering_starts_nulls_do_not_hide_an_observed_collision(self):
+        for value in (None, False, -1):
+            events = sample_events("collision")
+            for event in events:
+                event["sequence_number"] = value
+            result = inspect(events)
+            self.assertIn("sequence_gap", result.report["gaps"])
+            self.assertNotIn("unknown_boundary", result.report["gaps"])
+            self.assertEqual(result.report["outcome"], "fail")
+            self.assertEqual(result.report["finding"]["at"]["event"], 4)
+            self.assertEqual(cases.export_case(result)["expect"]["rule"], "index.collision")
+
+    def test_forward_gap_can_hide_the_start_of_another_response(self):
+        events = sample_events("collision")[:4]
+        events[3]["sequence_number"] = 5
+        result = inspect(events)
+        self.assertIn("unknown_boundary", result.report["gaps"])
+        self.assertEqual(result.report["outcome"], "inconclusive")
+        self.assertEqual(result.report["unevaluated"], sorted(RULES))
+        with self.assertRaises(Unsupported):
+            cases.export_case(result)
+        progress = {**events[1], "sequence_number": 4}
+        events.insert(3, progress)
+        self.assertEqual(inspect(events).report["finding"]["rule"], "index.collision")
+        events = sample_events("control")
+        events.pop(6)
+        self.assertEqual(inspect(events).report["unevaluated"], sorted(RULES))
+
+    def test_numbered_openings_surround_an_unnumbered_event(self):
+        for ping in ({"type": "ping"}, {"type": "ping", "sequence_number": False}):
+            events = sample_events("collision")[:4]
+            events.insert(3, ping)
+            result = inspect(events)
+            self.assertEqual(result.report["finding"]["rule"], "index.collision")
+            self.assertEqual(cases.export_case(result)["expect"]["rule"], "index.collision")
+            events[4].pop("sequence_number")
+            self.assertEqual(inspect(events).report["outcome"], "inconclusive")
+        events = sample_events("collision")[:4]
+        events[3].pop("sequence_number")
+        self.assertIn("unknown_boundary", inspect(events).report["gaps"])
+        events = sample_events("collision")[:4]
+        events[3]["sequence_number"] = 6
+        events[3:3] = [{"type": "ping", "sequence_number": 5}, {"type": "ping"}]
+        self.assertIn("unknown_boundary", inspect(events).report["gaps"])
+
+    def test_unobserved_argument_and_item_completion(self):
+        del self.events[8:10]
+        for n, event in enumerate(self.events):
+            event["sequence_number"] = n
+        self.assertEqual(inspect(self.events).report["unevaluated"],
+                         ["arguments.value", "item.lifecycle", "output.final"])
+
+    def test_complete_text_and_partial_starts(self):
+        message = {"type": "message", "id": "m", "role": "assistant", "content": []}
+        final = {**message, "content": [{"type": "output_text", "text": "Hi", "annotations": []}]}
+        events = self.events[:2]
+        events.append({"type": "response.output_item.added", "output_index": 0, "item": message})
+        for kind, field in [
+            ("content_part.added", {"part": {"type": "output_text", "text": "", "annotations": []}}),
+            ("output_text.delta", {"delta": "Hi"}), ("output_text.done", {"text": "Hi"}),
+            ("content_part.done", {"part": final["content"][0]}),
+        ]:
+            events.append({"type": "response." + kind, "output_index": 0, "content_index": 0,
+                           "item_id": "m", **field})
+        events.append({"type": "response.output_item.done", "output_index": 0, "item": final})
+        events.append({"type": "response.completed",
+                       "response": {"id": "demo", "status": "completed", "output": [final]}})
+        for n, event in enumerate(events):
+            event["sequence_number"] = n
+        result = inspect(events).report
+        self.assertEqual(result["outcome"], "pass")
+        self.assertEqual(result["capture"]["start"], "observed")
+        for partial in (events[2:], events[-1:] + events):
+            self.assertEqual(inspect(partial).report["capture"]["start"], "unknown")
+
     def test_conflicting_openings_are_observations(self):
         events = sample_events("collision")
         result = inspect(events).report

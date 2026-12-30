@@ -108,6 +108,8 @@ class Response:
     last: Event | None = None
     last_sequence: int | None = None
     fragment_gap: bool = False
+    uncertain_since: int | None = None
+    unnumbered_since: int | None = None
     early_slots: set[int] = field(default_factory=set)
     early_names: set[str] = field(default_factory=set)
 
@@ -130,6 +132,7 @@ class Analysis:
     recording: Recording
     report: dict
     responses: list[Response]
+    active_attempts: dict[int, int] = field(default_factory=dict)
 
 
 class Analyzer:
@@ -181,8 +184,15 @@ class Analyzer:
             or (previous is not None and number != previous + 1)
         ):
             current.fragment_gap = True
-            self.gap("sequence_gap", "arguments.value", "item.lifecycle")
+            self.gap("sequence_gap")
+            if not index(number):
+                if previous is not None:
+                    current.unnumbered_since = event.number
+            elif previous is None or number > previous + 1:
+                current.uncertain_since = event.number
         if index(number):
+            if previous is not None and number == previous + 1:
+                current.unnumbered_since = None
             current.last_sequence = number
 
     def consume(self, event):
@@ -223,6 +233,8 @@ class Analyzer:
                 self.gap("uncertain_response_identity")
                 self.current = None
                 return
+            current.uncertain_since = None
+            current.unnumbered_since = None
             if kind in TERMINALS:
                 current.last = event
                 self.current = None
@@ -260,6 +272,14 @@ class Analyzer:
             self.gap("missing_item_reference")
             return
         item = current.items.get(slot)
+        boundary = max(current.uncertain_since or 0, current.unnumbered_since or 0)
+        if (item and item.name != name and item.opening.number < boundary
+                and name not in current.observed_names):
+            # The unobserved interval could contain the end of one response
+            # and the start of another. Do not join unfamiliar items across it.
+            self.gap("unknown_boundary")
+            self.current = None
+            return
         if kind == "response.output_item.added":
             # A conflicting opening was observed even if it cannot own the slot.
             current.observed_names.add(name)
@@ -360,6 +380,8 @@ class Analyzer:
         for slot, item in current.items.items():
             if not item.closed:
                 self.gap("missing_item_completion", "item.lifecycle")
+                if item.kind == "function_call" and not item.arguments_done:
+                    self.skipped.add("arguments.value")
             if slot >= len(output):
                 self.conflict("output.final", item.closed or item.opening, event)
                 continue
@@ -405,9 +427,15 @@ def analyze(recording: Recording, point="unknown", profile=PROFILE) -> Analysis:
     if point not in POINTS or profile != PROFILE:
         raise Unsupported("Unknown profile or capture point.")
     analyzer = Analyzer()
+    active_attempts = {}
     deadline = time.monotonic() + SECONDS
     for event in recording.events:
         if time.monotonic() > deadline:
             raise InputError("Analysis deadline exceeded.")
         analyzer.consume(event)
-    return analyzer.finish(recording, point)
+        # Only link fragments while the analyzer can still identify a response.
+        if analyzer.current is not None:
+            active_attempts[event.number] = len(analyzer.responses)
+    analysis = analyzer.finish(recording, point)
+    analysis.active_attempts = active_attempts
+    return analysis
