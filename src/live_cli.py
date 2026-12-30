@@ -54,9 +54,11 @@ def execute(plan, destination):
 
     saved = False
     created = None
+    observed = None
 
     def persist(record):
-        nonlocal saved
+        nonlocal saved, observed
+        observed = record
         raw = record.raw()
         if stream.write(raw) != len(raw):
             raise OSError("Short write")
@@ -81,7 +83,12 @@ def execute(plan, destination):
                     if created is not None:
                         remove_created(destination, created)
     except OSError:
-        raise InputError("Private save failed. Requests may have been sent. Check before retrying.") from None
+        message = "Private save failed. Requests may have been sent. Check before retrying."
+        if observed is not None:
+            summary = live_results.summarize(observed)
+            message += f"\nRecorded attempts: {len(observed.attempts)}\n"
+            message += live_results.describe(summary)
+        raise InputError(message) from None
 
 
 def dispatch(args, save_report):

@@ -60,11 +60,11 @@ The tester never invokes a function, follows a tool instruction or forwards retu
 ### What counts against the limits
 
 - **Attempts** count before sending. A zero request or byte budget opens no connection. An explicitly requested private file can still record that nothing ran. Cookies are cleared between attempts.
-- **Destinations** stay fixed. Only the exact same URL or path with one added trailing slash is eligible for a redirect. An unapproved redirect is recorded without following it.
+- **Destinations** stay fixed. Only the exact same URL or path with one added trailing slash is eligible for a redirect. An unapproved redirect, a malformed destination or a redirect without an available request is recorded as `blocked_redirect`.
 - **Bytes** count response body data retained for analysis. Headers, transport buffering, outgoing bytes and service work are outside that count. Encoded responses are rejected. Reading stops at the byte cap even if the body might be complete. For streaming responses the first dispatched terminal or end marker also ends the read.
 - **Time** covers the network phase, including setup and connection cleanup. The report records elapsed milliseconds and the unused request, byte and time budgets. The timer cancels active work at the deadline. System scheduling, name resolution and cleanup can delay process exit. Offline analysis follows the network phase.
 
-Retries are immediate. They do not wait for `Retry-After`. A rate limit can consume the whole retry allowance quickly. An HTTP 401 or 403 ends the run immediately, even when another scenario might have different permissions.
+A retry is selected only when another request remains. Retries are immediate. They do not wait for `Retry-After`. A rate limit can consume the whole retry allowance quickly. An HTTP 401 or 403 ends the run immediately, even when another scenario might have different permissions.
 
 For example, select `models` and `basic` with `--requests 3 --redirects 1 --retries 1`. A discovery request that receives 503, retries and follows an approved redirect uses all three attempts. The basic probe never starts. Neither the requested token count nor the attempt limit guarantees a price.
 
@@ -79,7 +79,7 @@ openai-api-tester inspect-run run.json
 openai-api-tester inspect-run run.json --json
 ```
 
-Inspection reanalyzes captured bytes without credentials or network access. The report lists each attempt number, selected scenario, status, bytes, reason for stopping and any stream evidence. Both paths use the same analyzer at `client-input`. An interrupted recording can prove a conflict while leaving its ending unknown. Error details and raw bodies stay out of the report.
+Inspection reanalyzes captured bytes without credentials or network access. The report lists each attempt number, selected scenario, status, bytes, reason for stopping and any stream evidence. Both paths use the same analyzer at `client-input`. An interrupted recording can prove a conflict while leaving its ending unknown. A decisive HTTP error is still visible when the body is truncated or encoded. The `stop` field records how the read ended. A completed attempt keeps its decision even when cleanup is interrupted. Error details and raw bodies stay out of the report.
 
 | Observation | Interpretation |
 | --- | --- |
@@ -95,7 +95,7 @@ Inspection reanalyzes captured bytes without credentials or network access. The 
 | `invalid_stream`, `invalid_json` | The received data could not be decoded under the selected limits. |
 | `error_not_observed` | The service accepted the deliberately invalid request. |
 
-Only a completed set of successful probes passes. Exit **1** means an observed conflict, **2** an execution or input error, **3** an inconclusive result, **4** an unsupported capability and **130** a cancellation. A conflict survives an otherwise incomplete run. The process still exits with 130 on cancellation. A failure to save after sending is an execution error. Check before repeating any request.
+Only a completed set of successful probes passes. Exit **1** means an observed conflict, **2** an execution or input error, **3** an inconclusive result, **4** an unsupported capability and **130** a cancellation. A conflict survives an otherwise incomplete run. The process still exits with 130 on cancellation. A failed private save exits with 2. When a run is available, the error message includes its structural summary without response bodies. Check before repeating any request.
 
 ## Prepare a shareable report
 
