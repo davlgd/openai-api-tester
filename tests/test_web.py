@@ -10,8 +10,9 @@ import os
 from pathlib import Path
 import re
 import shutil
-import tempfile
 import ssl
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 import zlib
@@ -474,9 +475,100 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                     load.assert_called_once()
                     self.assertIn(name, result)
                     self.assertIn("TLS configuration error", result)
+                    if name == "CLIENT_CERT_PATH":
+                        self.assertEqual(load.call_args.args, (valid, None))
+                        self.assertNotIn("CLIENT_KEY_PATH", result)
                     self.assertNotIn(SECRET, result)
         self.assertNotIn(SECRET, "\n".join(logs.output))
         self.assertFalse(self.calls)
+
+    async def test_client_pair_load_failure_names_both_settings_and_stops_request(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cert = Path(folder) / (SECRET + "-cert.pem")
+            key = Path(folder) / (SECRET + "-key.pem")
+            cert.touch()
+            key.touch()
+            settings = {"CLIENT_CERT_PATH": str(cert), "CLIENT_KEY_PATH": str(key)}
+            with (
+                patch.dict(os.environ, settings),
+                patch.object(ssl.SSLContext, "load_cert_chain", side_effect=ssl.SSLError(SECRET)) as load,
+                self.assertLogs(level=logging.DEBUG) as logs,
+            ):
+                result = await self.submit()
+            load.assert_called_once()
+            self.assertEqual(load.call_args.args, (str(cert), str(key)))
+        self.assertIn("TLS configuration error", result)
+        self.assertIn("Check CLIENT_CERT_PATH and CLIENT_KEY_PATH.", result)
+        self.assertNotIn(SECRET, result)
+        self.assertTrue(any(r.name == server.logger.name and r.levelno == logging.ERROR for r in logs.records))
+        self.assertNotIn(SECRET, "\n".join(logs.output))
+        self.assertFalse(self.calls)
+
+    def test_only_matching_client_certificate_and_key_pairs_load(self):
+        generator = shutil.which("openssl")
+        if not generator:
+            self.skipTest("Generating disposable certificates requires the openssl command.")
+
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "request.cnf"
+            config.write_text("[req]\nprompt = no\ndistinguished_name = dn\n[dn]\nCN = synthetic.invalid\n",
+                              encoding="ascii")
+
+            def create_pair(name):
+                cert = str(Path(folder) / (SECRET + name + ".crt"))
+                key = str(Path(folder) / (SECRET + name + ".key"))
+                result = subprocess.run(
+                    [generator, "req", "-config", str(config), "-x509", "-newkey", "rsa:2048",
+                     "-nodes", "-days", "1", "-out", cert, "-keyout", key],
+                    cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                )
+                diagnostic = result.stderr.decode(errors="replace").replace(folder, "<tmp>").replace(SECRET, "<test>")
+                self.assertEqual(result.returncode, 0, diagnostic)
+                return cert, key
+
+            # A successful load on a discarded context would leave the client without its identity.
+            load_chain = ssl.SSLContext.load_cert_chain
+            loaded = []
+
+            def track_load(context, certfile, keyfile=None, password=None):
+                load_chain(context, certfile, keyfile, password)
+                loaded.append((context, certfile, keyfile))
+
+            def settings(cert, key):
+                paths = {"CLIENT_CERT_PATH": cert}
+                if key is not None:
+                    paths["CLIENT_KEY_PATH"] = key
+                return paths
+
+            def check_identity(cert, key):
+                loaded.clear()
+                with (
+                    patch.dict(os.environ, settings(cert, key)),
+                    patch.object(ssl.SSLContext, "load_cert_chain", track_load),
+                ):
+                    context = server.build_tls_options()
+                self.assertEqual(loaded, [(context, cert, key)])
+                self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+                self.assertTrue(context.check_hostname)
+
+            def check_rejection(cert, key, names):
+                with patch.dict(os.environ, settings(cert, key)):
+                    with self.assertRaises(server.TLSConfigurationError) as error:
+                        server.build_tls_options()
+                self.assertIsInstance(error.exception.__cause__, ssl.SSLError)
+                self.assertEqual(str(error.exception), f"Could not load the client certificate. Check {names}.")
+
+            cert_a, key_a = create_pair("a")
+            cert_b, key_b = create_pair("b")
+            check_identity(cert_a, key_a)
+            check_identity(cert_b, key_b)
+            check_rejection(cert_a, key_b, "CLIENT_CERT_PATH and CLIENT_KEY_PATH")
+            check_rejection(cert_b, key_a, "CLIENT_CERT_PATH and CLIENT_KEY_PATH")
+
+            combined = Path(folder) / (SECRET + "-combined.pem")
+            combined.write_bytes(Path(cert_a).read_bytes() + Path(key_a).read_bytes())
+            check_identity(str(combined), None)
+            check_rejection(cert_a, None, "CLIENT_CERT_PATH")
 
     async def test_encrypted_key_names_the_file_that_contains_it(self):
         def encrypted(cert, key, *, password):
