@@ -10,6 +10,8 @@ let pendingLoad = null;
 let templateReady = false;
 let sending = false;
 
+const localSession = document.body?.dataset.session === 'local';
+let captureReady = false;
 const DRAFT_PREFIX = 'oat:v1:draft:';
 const CONFIG_FIELDS = ['host', 'port', 'base_path', 'tls'];
 const byId = id => document.getElementById(id);
@@ -17,6 +19,10 @@ let loadedBase = null;
 // Keep edits while switching operations. A destination change ends this scope.
 const tabDrafts = new Map();
 let storedDraft = null;
+// A failed storage operation can leave old text behind. Keep the consent
+// decision separate from the presence of that text for this tab's lifetime.
+const draftChoices = new Map();
+let freshConsentRequired = false;
 
 function buildBaseUrl() {
   const host = byId('host').value.trim();
@@ -72,7 +78,16 @@ function canSend() {
   return true;
 }
 
+function eligible() {
+  return currentMethod() === 'POST' && currentEndpoint() === '/v1/responses';
+}
+
 function refreshSendState() {
+  if (localSession) {
+    byId('start_capture').disabled = !captureReady || !eligible() || !canSend();
+    byId('demo_capture').disabled = !captureReady || sending;
+    byId('clear_session').disabled = sending;
+  }
   const sendBtn = document.getElementById('send_btn');
   if (sendBtn) sendBtn.disabled = !canSend();
 }
@@ -123,6 +138,7 @@ function storageStatus(text) {
 }
 
 function saved(action, fallback = null) {
+  if (localSession) return fallback;
   try {
     return action(window.localStorage);
   } catch {
@@ -180,12 +196,21 @@ function restoreBody() {
   const draft = area && key ? saved(store => store.getItem(key)) : null;
   box.disabled = !area || !key;
   storedDraft = draft;
-  box.checked = draft !== null;
+  const permitted = draftChoices.get(key) ?? !freshConsentRequired;
+  box.checked = draft !== null && permitted;
   byId('forget_copy').hidden = true;
-  if (draft !== null && tabDrafts.has(key) && tabDrafts.get(key) !== draft) splitDraft(box);
+  if (draft !== null && tabDrafts.has(key) && tabDrafts.get(key) !== draft) {
+    splitDraft(box);
+  } else if (draft !== null && !permitted) {
+    byId('forget_copy').hidden = false;
+    storageStatus('Saved draft still present. Saving is off. Check Save to replace it or forget the saved copy.');
+  }
   if (area) {
-    const example = DEFAULT_BODIES[currentEndpoint()] || {};
-    area.value = tabDrafts.get(key) ?? draft ?? JSON.stringify(example, null, 2);
+    let example = DEFAULT_BODIES[currentEndpoint()] || {};
+    if (localSession && eligible()) {
+      example = { ...example, tools: [], store: false };
+    }
+    area.value = tabDrafts.get(key) ?? (permitted ? draft : null) ?? JSON.stringify(example, null, 2);
   }
 }
 
@@ -196,9 +221,11 @@ function persistBody(explicit) {
   if (!area || !key || !templateReady || !area.isConnected) return;
   tabDrafts.set(key, area.value);
   if (!explicit && !box.checked) return;
+  if (explicit && !box.checked) draftChoices.set(key, false);
   const ok = saved(store => {
     const current = store.getItem(key);
-    if (current !== storedDraft) {
+    const safeSave = box.checked && (current === area.value || (explicit && current === null));
+    if (current !== storedDraft && !safeSave) {
       storedDraft = current;
       if (current !== null) {
         splitDraft(box);
@@ -212,6 +239,7 @@ function persistBody(explicit) {
       storageStatus('Saved draft removed. The current text stays in this tab.');
     } else {
       store.setItem(key, area.value);
+      draftChoices.set(key, true);
       storedDraft = area.value;
       storageStatus('Draft saved on this browser for this destination and operation.');
     }
@@ -221,7 +249,9 @@ function persistBody(explicit) {
   if (!ok) {
     // A previous copy may survive a quota failure or a denied removal.
     storedDraft = saved(store => store.getItem(key), storedDraft);
-    box.checked = storedDraft !== null;
+    // A failed deletion must never grant permission for subsequent writes.
+    box.checked = !explicit && box.checked && storedDraft !== null;
+    if (!box.checked) draftChoices.set(key, false);
     byId('forget_copy').hidden = storedDraft === null;
   }
 }
@@ -247,6 +277,17 @@ function updateDestination() {
   updateRequestUrl();
 }
 
+function clearLocalSession() {
+  if (sending) return;
+  tabDrafts.clear();
+  byId('token').value = '';
+  byId('response_id').value = '';
+  loadSettings();
+  clearResponse();
+  if (templateReady) restoreBody();
+  updateRequestUrl();
+}
+
 function clearForms() {
   if (sending) return;
   const cleared = saved(store => {
@@ -264,7 +305,11 @@ function clearForms() {
   byId('response_id').value = '';
   byId('legacy_content').textContent = '';
   updateRequestUrl();
+  draftChoices.clear();
+  freshConsentRequired = !cleared;
   if (!cleared) {
+    byId('remember_body').checked = false;
+    byId('forget_copy').hidden = storedDraft === null;
     const area = document.querySelector('#main-form textarea[name="body"]');
     if (area) area.value = JSON.stringify(DEFAULT_BODIES[currentEndpoint()] || {}, null, 2);
     return;
@@ -431,5 +476,20 @@ document.addEventListener('DOMContentLoaded', () => {
   sendBtn.addEventListener('htmx:finally:request', () => setSending(false));
 
   const initialBtn = document.querySelector('.endpoint-btn[data-endpoint="/v1/chat/completions"]');
-  if (initialBtn) selectEndpoint(initialBtn);
+  if (localSession) {
+    const responses = document.querySelector('.endpoint-btn[data-endpoint="/v1/responses"]');
+    byId('clear_session').addEventListener('click', clearLocalSession);
+    selectEndpoint(responses);
+    import('./capture.js').then(({ bindCapture }) => {
+      bindCapture({ canSend, eligible, updateRequestUrl, setSending, clear: clearLocalSession });
+      captureReady = true;
+      refreshSendState();
+    }).catch(() => {
+      byId('start_capture').disabled = true;
+      byId('demo_capture').textContent = 'Reload to enable capture';
+      byId('demo_capture').disabled = true;
+    });
+  } else if (initialBtn) {
+    selectEndpoint(initialBtn);
+  }
 });

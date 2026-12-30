@@ -1,0 +1,19 @@
+<section class="capture-bar" aria-label="Local capture">
+  <div>
+    <h2>Local capture</h2>
+    <p>Capture sends one Responses request with <code>stream: true</code> and <code>store: false</code>. The destination may charge for it.</p>
+  </div>
+  <div class="capture-actions">
+    <button type="button" class="secondary-button" id="demo_capture" disabled>View example</button>
+    <button type="button" class="secondary-button" id="clear_session">Clear session</button>
+    <button type="button" class="secondary-button capture-primary" id="start_capture" disabled>Send and capture</button>
+  </div>
+</section>
+<dialog id="capture_dialog" aria-labelledby="capture_title">
+  <div class="capture-heading">
+    <h2 id="capture_title">Local timeline</h2>
+    <button type="button" class="secondary-button" id="close_capture" autofocus>Cancel capture</button>
+  </div>
+  <p role="status" id="capture_status"></p>
+  <div id="timeline"></div>
+</dialog>

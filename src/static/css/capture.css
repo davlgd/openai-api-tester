@@ -1,0 +1,149 @@
+body[data-session="local"] .storage-settings,
+body[data-session="local"] .field:has(#remember_body),
+body[data-session="local"] #storage_status {
+  display: none;
+}
+
+.capture-bar, .capture-heading, .capture-actions, #timeline nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.capture-bar {
+  padding: 1rem;
+  margin-bottom: 0.85rem;
+  border: 1px solid #33585a;
+  border-radius: var(--radius);
+  background: #101b1e;
+}
+
+.capture-bar h2, .capture-heading h2 {
+  font-size: 1.05rem;
+}
+
+.capture-bar p, #timeline p {
+  color: #c1ccce;
+  font-size: 0.9rem;
+}
+
+.capture-bar .capture-primary {
+  background: #a4eadb;
+  color: #091c21;
+  border-color: #a4eadb;
+  font-weight: 650;
+}
+
+.capture-bar button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+#capture_dialog {
+  margin: auto;
+  width: min(94vw, 54rem);
+  max-height: 92dvh;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid #476166;
+  border-radius: 0.8rem;
+  padding: 0 1.25rem 1.25rem;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+#capture_dialog::backdrop {
+  background: rgb(0 0 0 / 80%);
+}
+
+.capture-heading {
+  position: sticky;
+  top: 0;
+  background: var(--bg-secondary);
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border);
+  z-index: 1;
+}
+
+#capture_status {
+  color: #a4eadb;
+  font-weight: 650;
+  margin: 0.9rem 0 0.25rem;
+}
+
+#timeline .capture-finding, #timeline .capture-share, #timeline details, #timeline li {
+  margin: 0.75rem 0;
+  padding: 0.85rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+#timeline .capture-finding, #timeline li.conflict {
+  border-inline-start: 4px solid #ffac7f;
+  background: #231b18;
+}
+
+#timeline li.earlier {
+  border-inline-start: 4px solid #a4eadb;
+}
+
+#timeline .capture-actions {
+  margin-top: 0.7rem;
+  justify-content: flex-start;
+}
+
+#timeline ol {
+  list-style: none;
+}
+
+#timeline h3, #timeline h4 {
+  font-size: 1rem;
+}
+
+#timeline small {
+  color: #b6c8ca;
+  font-variant-numeric: tabular-nums;
+}
+
+#timeline summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+#timeline details section {
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--border);
+  margin-top: 0.5rem;
+}
+
+#timeline pre {
+  padding: 0.7rem;
+  margin: 0.5rem 0;
+  background: #080d0e;
+  color: #c7f1e4;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 18rem;
+  font-size: 0.85rem;
+}
+
+#capture_dialog :focus-visible, #timeline li:focus, .capture-bar :focus-visible {
+  outline: 2px solid #9deedf;
+  outline-offset: 3px;
+  scroll-margin-block: 8rem 1rem;
+}
+
+@media (max-width: 700px) {
+  #capture_dialog {
+    padding-inline: 0.8rem;
+  }
+  .capture-bar .capture-actions, .capture-actions button {
+    flex: 1 1 100%;
+  }
+  .capture-heading {
+    padding-block: 0.6rem;
+  }
+}

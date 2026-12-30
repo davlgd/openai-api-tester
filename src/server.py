@@ -21,6 +21,7 @@ from pygments.formatters import HtmlFormatter
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -351,12 +352,14 @@ async def send_request(method, url, headers, json_body, ssl_context):
     except UnicodeEncodeError:
         logger.warning("Request encoding error")
         return format_error("Cannot encode request", "Use an ASCII token and valid Unicode in the body.")
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, ImportError) as exc:
         logger.warning("Upstream transport error (%s)", type(exc).__name__)
         if label:
             return format_error(label, "The connection closed before the response body was complete.")
         if isinstance(exc, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
             detail = "Invalid destination or proxy address. Check the URL scheme and port."
+        elif isinstance(exc, ImportError):
+            detail = "This proxy scheme needs an optional package that is not installed."
         elif isinstance(exc, ValueError):
             detail = "Invalid connection configuration. Check the proxy scheme and request settings."
         elif isinstance(exc, httpx.LocalProtocolError):
@@ -400,7 +403,10 @@ async def make_api_call(request: Request) -> HTMLResponse:
         return format_error("This endpoint only accepts requests from the tester page")
 
     try:
-        async with request.form() as form:
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if content_type not in ("application/x-www-form-urlencoded", "multipart/form-data"):
+            return format_error("Expected text fields")
+        async with request.form(max_files=0) as form:
             if any(not isinstance(value, str) for _, value in form.multi_items()):
                 return format_error("Expected text fields")
             headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
@@ -427,6 +433,8 @@ async def make_api_call(request: Request) -> HTMLResponse:
             return await send_request(method, url, headers, json_body, ssl_context)
 
         return await until_disconnected(request, submit)
+    except HTTPException:
+        return format_error("Expected text fields", "The form is invalid or exceeds a field limit.")
     except Exception as exc:
         logger.error("API call failed (%s)", type(exc).__name__)
         return format_error("API call failed", "Check the request fields and server configuration.")

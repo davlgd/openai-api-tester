@@ -25,11 +25,13 @@ def media_type(response: httpx.Response) -> str:
     return response.headers.get("content-type", "").partition(";")[0].strip().lower()
 
 
-async def read_body(response: httpx.Response, limit: int) -> Body:
+async def read_body(response: httpx.Response, limit: int, *, stop_at=None) -> Body:
     """Cap encoded and decoded bytes, including expansion in a single chunk."""
     if response.is_stream_consumed:
         # Some in-process transports provide an already decoded response.
-        return Body(response.content[:limit], len(response.content) > limit)
+        content = response.content
+        end = stop_at(content) if stop_at and len(content) <= limit else None
+        return Body(content[:end or limit], len(content) > limit)
     coding = response.headers.get("content-encoding", "").lower().strip()
     if coding in ("", "identity"):
         decoder = None
@@ -55,6 +57,11 @@ async def read_body(response: httpx.Response, limit: int) -> Body:
             return Body(bytes(data[:limit]), True)
         if decoder and decoder.unused_data:
             raise EncodingError
+        if not decoder and stop_at:
+            # An encoded response must first pass the full decoder checks.
+            end = stop_at(data)
+            if end is not None:
+                return Body(bytes(data[:end]))
     if decoder and seen and not decoder.eof:
         raise EncodingError
     return Body(bytes(data))
