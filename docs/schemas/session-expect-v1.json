@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Independent session expectations",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","profile","ruleset","max_executions","attempts","transfers"],
+  "properties": {
+    "schema": {"const":"oat.session-expect/1"},
+    "profile": {"const":"agent-session/1"},
+    "ruleset": {"const":"session/1"},
+    "max_executions": {"const":1},
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["turn","via","status","operations"],
+        "properties": {
+          "turn": {"$ref":"#/$defs/id"},
+          "via": {"enum":["initial","retry","resume","fallback"]},
+          "status": {"enum":["completed","interrupted","failed"]},
+          "operations": {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":0,"maxItems":64,"uniqueItems":true}
+        }
+      },
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "transfers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from","to","operations"],
+        "properties": {
+          "from": {"$ref":"#/$defs/id"},
+          "to": {"$ref":"#/$defs/id"},
+          "operations": {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":1,"maxItems":64,"uniqueItems":true}
+        }
+      },
+      "minItems": 1,
+      "maxItems": 64
+    }
+  },
+  "$defs": {"id":{"type":"string","minLength":1,"maxLength":128}}
+}

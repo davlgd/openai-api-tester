@@ -11,6 +11,7 @@ from . import cases, chat, comparison, sharing
 from .chat_samples import chat_wire, chunks
 from . import expectations, verification
 from . import live_cli, live_results
+from . import session_checks, session_data, session_view
 from .diagnostics import EXIT, POINTS, PROFILE, RULES, RULESET, VERSION, analyze
 from .recording import InputError, Unsupported, document, local_name, parse, read_input, remove_created
 from .samples import SAMPLES, sample_events, wire
@@ -71,6 +72,14 @@ def parser():
     verify.add_argument("--expect", required=True, metavar="FILE", help="separate trusted test definition")
     add_output(verify)
     live_cli.register(commands, add_output)
+    for operation, description in (("session", "inspect related turns, attempts and receipts offline"),
+                                   ("verify-session", "check a session against independent expectations")):
+        command = commands.add_parser(operation, help=description, allow_abbrev=False)
+        command.add_argument("input", help="session file or - for stdin")
+        command.add_argument("--timeline", metavar="NEW_FILE", help="write a static local HTML view")
+        if operation == "verify-session":
+            command.add_argument("--expect", metavar="FILE", required=True, help="trusted test definition")
+        add_output(command)
     return top
 
 
@@ -132,21 +141,35 @@ def compare_inputs(args):
     return comparison.compare(left, right, requests=inputs[:2], clients=inputs[2:])
 
 
+def trusted_definition(args, load):
+    """Both verifiers take expectations from a separate local file."""
+    if args.expect == "-" or args.input == args.expect:
+        raise InputError("Select the trusted definition from a separate local file.")
+    expected = load(read_input(args.expect))
+    if args.input != "-":
+        if not local_name(args.input):
+            raise InputError("Choose a local candidate file or standard input.")
+        try:
+            if os.path.samefile(args.input, args.expect):
+                raise InputError("Choose separate test and candidate files.")
+        except OSError:
+            raise InputError("Cannot identify the selected files.") from None
+    return expected
+
+
 def dispatch(args):
+    if args.command in ("session", "verify-session"):
+        expected = None
+        if args.command == "verify-session":
+            expected = trusted_definition(args, session_data.expectations)
+        report = session_checks.analyze(read_input(args.input), expected)
+        if args.timeline is not None:
+            output_file(args.timeline, session_view.timeline(report))
+        return report
     if args.command in live_cli.COMMANDS:
         return live_cli.dispatch(args, save_report)
     if args.command == "verify":
-        if args.expect == "-":
-            raise InputError("Select the trusted definition from a separate local file.")
-        calls = expectations.load(read_input(args.expect))
-        if args.input != "-":
-            if not local_name(args.input):
-                raise InputError("Choose a local candidate file or standard input.")
-            try:
-                if os.path.samefile(args.input, args.expect):
-                    raise InputError("Choose separate test and candidate files.")
-            except OSError:
-                raise InputError("Cannot identify the selected files.") from None
+        calls = trusted_definition(args, expectations.load)
         return verification.verify(calls, read_input(args.input))
     if args.command == "compare":
         return compare_inputs(args)
@@ -181,6 +204,8 @@ def dispatch(args):
 
 
 def describe(report):
+    if report.get("operation") in ("session", "verify-session"):
+        return session_view.describe(report)
     if report.get("operation") == "live":
         return live_results.describe(report)
     if report.get("operation") == "verify":
