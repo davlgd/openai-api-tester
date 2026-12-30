@@ -1,6 +1,6 @@
 # OpenAI API Tester
 
-OpenAI API Tester is a tool designed to interact with APIs compatible with OpenAI's format. It uses the [FastAPI framework](https://github.com/fastapi/fastapi) and [HTMX](https://htmx.org) to provide a seamless interface for quickly testing various APIs. Form inputs are stored in the browser's local storage, so you can pick up where you left off.
+Send a request to an OpenAI-compatible API and inspect the response in your browser. The tester supports model discovery, embeddings, Chat Completions and four Responses operations.
 
 [Roadmap](https://github.com/davlgd/openai-api-tester/blob/main/ROADMAP.md) · [How to report a problem](https://github.com/davlgd/openai-api-tester/blob/main/CONTRIBUTING.md#report-a-problem)
 
@@ -26,6 +26,14 @@ You can also launch the application one-shot:
 uvx  openai-api-tester
 pipx run openai-api-tester
 ```
+
+## Using the web tester
+
+Open `http://localhost:9000`, set the destination, select an operation and review the request before sending. To listen on loopback only, set `OAT_LOCAL_PORT` to an available port such as `9000`. The normal launcher still listens on all interfaces. In development, setting `OAT_LOCAL_PORT` also turns off automatic reload.
+
+The browser remembers the server settings and edited bodies. **Bodies are shared across destinations for the same operation.** Check the body after switching servers. Select **Saved forms → Clear saved forms** to remove those entries. The tester does not save the bearer token. The next minor release will make body storage opt-in.
+
+The response panel distinguishes empty responses, JSON, HTTP errors and event streams. It closes event streams at the headers. Upstream reads have a 90-second deadline and a 2 MiB limit on both wire and decoded data. Error previews stop at 20,000 bytes. Keep private data out of screenshots and public reports.
 
 ## Deploy on Clever Cloud
 
@@ -64,13 +72,22 @@ export ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.42,workstation.local
 
 ## Development
 
-To run the application locally, clone the repository use the development script:
+From a checkout, install the locked dependencies and run the development server.
 
 ```bash
 git clone https://github.com/davlgd/openai-api-tester.git
 cd openai-api-tester
 
-uv run dev.py
+uv sync --locked
+uv run --locked dev.py
+```
+
+The editable install also provides the `openai-api-tester` launcher. Run the application and form tests, then exercise the built packages in fresh environments.
+
+```sh
+uv run --locked python -m unittest discover -s tests -v
+node --test tests/forms.test.mjs
+uv run --locked python tests/packages.py
 ```
 
 ## TLS configuration
