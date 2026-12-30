@@ -42,7 +42,9 @@ Repeat `--scenario` in the order you want. Omitted probes generate no requests. 
 | `structured` | POST with a small output schema | A JSON object with the single integer field `n` equal to 7. |
 | `error` | POST with deliberately invalid input | An HTTP 400 or 422 response with an error object. |
 
-For a text answer, require one assistant message with one text part and no function call. Reasoning items can accompany that answer. Malformed or unknown output parts prevent a pass. An error object or incomplete response details also prevent success, even alongside the expected text. The streaming checks inspect item status at opening and closing as well as in the final output. Any text or refusal fragments and completed parts must agree with the closed item and the final answer. A structurally consistent stream can still leave the selected scenario inconclusive.
+For a text answer, require one assistant message with one text part and no function call. Reasoning items can accompany that answer. Malformed or unknown output parts prevent a pass. An error object or incomplete response details also prevent success, even alongside the expected text.
+
+The streaming checks inspect item status at opening and closing as well as in the final output. A message must start empty. The opening can omit `content`, use `null` or supply an empty array. Any text or refusal fragments and completed parts must agree with the closed item and the final answer. A structurally consistent stream can still leave the selected scenario inconclusive.
 
 The tester never invokes a function, follows a tool instruction or forwards returned arguments to another request. A model can refuse, select no call or answer a different way. Those observations cannot establish a protocol defect.
 
@@ -88,12 +90,14 @@ Inspection reanalyzes captured bytes without credentials or network access. The 
 | `refusal`, `model_choice`, `incomplete` | The probe cannot establish the expected behavior. |
 | `unsupported` | The method or operation was rejected with HTTP 405 or 501, or the stream profile was unsupported. |
 | `transport`, `http_error`, `access_denied` | Connection, HTTP or permission failure. HTTP 404 can refer to a missing model as well as a missing route. |
-| `retry`, `redirect` | Intermediate attempt. Check the next row and remaining budget. |
+| `retry`, `redirect` | Intermediate attempt. At least one request must remain when this decision is made. |
 | `blocked_redirect`, `unexpected_encoding` | The destination or content representation was outside the plan. |
 | `cancelled`, `deadline`, `byte_budget` | The observation was interrupted. Inspect the retained bytes before drawing a conclusion. |
 | `unexpected_media`, `unexpected_shape`, `empty_catalog` | The response did not supply the expected evidence. |
 | `invalid_stream`, `invalid_json` | The received data could not be decoded under the selected limits. |
 | `error_not_observed` | The service accepted the deliberately invalid request. |
+
+Replay rejects impossible request counts. If the last allowed request finished the last scenario, the run cannot claim that the request limit prevented another scenario from starting. A body that consumed the last allowed byte must record a byte stop, even if it looks complete.
 
 Only a completed set of successful probes passes. Exit **1** means an observed conflict, **2** an execution or input error, **3** an inconclusive result, **4** an unsupported capability and **130** a cancellation. A conflict survives an otherwise incomplete run. The process still exits with 130 on cancellation. A failed private save exits with 2. When a run is available, the error message includes its structural summary without response bodies. Check before repeating any request.
 

@@ -496,6 +496,18 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
         report = await self.observed(plan("stream"), [httpx.Response(200, content=raw, headers=SSE)])
         self.assertEqual(report["outcome"], "inconclusive")
 
+    async def test_empty_message_opening_can_omit_content_or_use_null(self):
+        for opening, expected in (({}, "pass"), ({"content": None}, "pass"), ({"content": []}, "pass"),
+                                  ({"content": {}}, "inconclusive"), ({"content": False}, "inconclusive"),
+                                  ({"content": message()["content"]}, "inconclusive")):
+            with self.subTest(opening=opening):
+                rows = [e.value for e in parse([stream(message()).content]).events]
+                del rows[2]["item"]["content"]
+                rows[2]["item"].update(opening)
+                reply = httpx.Response(200, content=wire(rows), headers=SSE)
+                report = await self.observed(plan("stream"), [reply])
+                self.assertEqual(report["outcome"], expected)
+
     async def test_unfinished_item_boundaries_override_a_completed_stream(self):
         for name, item in (("stream", message()), ("tool-stream", tool())):
             for ending in ("added", "done"):
@@ -695,6 +707,39 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
             record["limits"]["bytes"] = size
             with self.assertRaises(InputError):
                 run_record.read_run(json.dumps(record).encode())
+
+    async def test_exact_byte_limit_cannot_be_replayed_as_a_complete_response(self):
+        for scenario, reply in (("basic", answer(message())), ("stream", stream(message()))):
+            selected = plan(scenario, "models", bytes=len(reply.content), requests=1)
+            report = await self.observed(selected, [reply])
+            self.assertEqual(report["stop"], "byte_budget")
+            run = run_record.read_run(self.private)
+            self.assertEqual(live_results.preview(run, 1)["outcome"], "inconclusive")
+            run.stop = "cancelled"
+            self.assertEqual(run_record.read_run(run.raw()), run)
+            run.attempts[0].end = "complete"
+            for stop in ("request_budget", "cancelled", "deadline"):
+                run.stop = stop
+                with self.assertRaises(InputError):
+                    run_record.read_run(run.raw())
+
+    def test_replay_rejects_impossible_request_stops(self):
+        budget = plan("basic", requests=1, redirects=1, retries=1).budget
+        for status, end in [(503, "retry"), (307, "redirect"), (200, "complete")]:
+            attempt = run_record.Attempt("basic", status, "other", end)
+            run = run_record.Run(("basic",), budget, [attempt], stop="request_budget")
+            with self.assertRaises(InputError):
+                run_record.read_run(run.raw())
+            if end != "complete":
+                # Cancellation may interrupt cleanup after the decision,
+                # but the decision itself still needs an available request.
+                run.stop = "cancelled"
+                with self.assertRaises(InputError):
+                    run_record.read_run(run.raw())
+                run.budget = {**budget, "requests": 2}
+            else:
+                run.names = ("basic", "stream")
+            self.assertEqual(run_record.read_run(run.raw()), run)
 
     async def test_private_data_cannot_request_execution(self):
         await self.observed(plan("basic"), [answer(message())])
