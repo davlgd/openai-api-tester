@@ -87,10 +87,11 @@ class Chat:
             choice.calls_known = False
             self.gap("missing_tool_index")
             return
-        if data.get("type", "function") != "function" or data.keys() - {"index", "type", "id", "function"}:
+        function_call = data.get("type", "function") == "function"
+        if not function_call or data.keys() - {"index", "type", "id", "function"}:
             choice.calls_known = False
             self.gap("unknown_tool_shape")
-            return
+        # An extension cannot hide an explicit change of ID at this index.
         slot = data["index"]
         call = choice.calls.setdefault(slot, Call(event))
         if "id" in data:
@@ -104,11 +105,16 @@ class Chat:
                 if prior != slot:
                     self.conflict("chat.reference", first, event)
                 call.call_id = call.call_id or (value, event)
+        if not function_call:
+            return
         function = data.get("function", {})
-        if not isinstance(function, dict) or function.keys() - {"name", "arguments"}:
+        if not isinstance(function, dict):
             call.arguments_known = False
             self.gap("unknown_function_shape")
             return
+        if function.keys() - {"name", "arguments"}:
+            call.arguments_known = False
+            self.gap("unknown_function_shape")
         if "name" in function:
             value = function["name"]
             if not identifier(value):
@@ -141,7 +147,7 @@ class Chat:
         if not isinstance(delta, dict):
             choice.outputs_known = choice.calls_known = False
             self.gap("missing_choice_delta")
-            return
+            delta = {}  # The finish reason belongs to the choice itself.
         if delta.keys() - {"role", "content", "refusal", "tool_calls"}:
             choice.outputs_known = choice.calls_known = False
             self.gap("unknown_delta")
