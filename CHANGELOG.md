@@ -4,6 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+### Added
+
+- Preserve the chosen observation point when verifying converted bytes. Use `--at` if you know where the stream was recorded.
+- Publish 15 synthetic failure patterns with paired valid and uncertain inputs. The frozen manifest pins expected reasons and evidence positions before evaluation.
+- Measure detections, missed failures, control passes, false alarms, abstentions, time and traced allocations. Reject altered fixtures, missing evaluations and planted values in shareable output.
+- Repeat the set against clean installs of both packages with sockets blocked. Include migration steps and guidance for adding a case or consuming the machine results.
+
+### Fixed
+
+- Keep a missing later turn visible when an earlier turn has no attempt and points to an unresolved input.
+- Refresh three locked dependencies so that local source installations can use binary packages on Python 3.15. The declared runtime requirements are unchanged.
+
+### Scope
+
+- No external incident was verified for inclusion. The independent handoff, contributor and maintainer trials remain pending.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added
@@ -174,7 +192,8 @@ Run the paired examples in `examples/session`. The broken session drops one resu
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/davlgd/openai-api-tester/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/davlgd/openai-api-tester/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/davlgd/openai-api-tester/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/davlgd/openai-api-tester/compare/v0.5.0...v0.6.0

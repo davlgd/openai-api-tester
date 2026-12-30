@@ -8,9 +8,11 @@ Our goal is to take a failure like this from a private recording to a small, sha
 
 ## Milestones
 
-Released through 0.8.0. See the [offline guide](docs/offline.md), [local timeline](docs/sharing.md), [comparison](docs/compare.md), [regression test](docs/verify.md), [live checks](docs/live.md) and [sessions](docs/sessions.md). Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
+[Offline inspection](docs/offline.md) · [Local timeline](docs/sharing.md) · [Comparison](docs/compare.md) · [Regression tests](docs/verify.md) · [Live checks](docs/live.md) · [Sessions](docs/sessions.md) · [Qualification](docs/qualification.md)
 
-| Target | What you will be able to do |
+The 0.9.0 [candidate formats](docs/formats.md) are ready to try. Independent trials remain open. Each demonstration below describes the evidence needed to judge a milestone.
+
+| Target | What to try |
 | --- | --- |
 | [0.2.x](#02x--web-reliability) | Get a clear answer when a request fails or never ends. |
 | [0.3.0](#030--offline-diagnosis) | Find the first conflict in a recorded stream. |
@@ -41,7 +43,7 @@ Make saving request bodies opt-in per destination and operation. Never assign an
 
 Show a local request as a timeline of events and argument fragments. Keep raw file import out of the default server. Build a Markdown report and a smaller synthetic case from approved fields. Offer only a structural summary if the smaller example loses the evidence.
 
-**Demonstration.** A second person receives only the case and reproduces the same finding offline. This [independent trial is pending](docs/handoff.md). Both interfaces agree. Try the case against a small converter before expanding protocol coverage.
+**Demonstration.** A second person receives only the case and reproduces the same finding offline. This [independent trial is pending](docs/handoff.md). Compare the evidence in both interfaces and run the [converter example](docs/verify.md).
 
 ## From a difference to a verified fix
 
@@ -73,14 +75,14 @@ Connect requests, tool results, retries and resumptions across turns. Distinguis
 
 ### 0.9.0 · Independent validation
 
-Publish candidate schemas, migration examples, platform results and a synthetic case collection. Aim for 15 well-documented incidents. Count distinct failure patterns separately. Report detections, false alarms, inconclusive results and resource use with the tested sample sizes.
+The [qualification set](docs/qualification.md) covers 15 synthetic failure patterns. No external incident was verified for inclusion. Review the [candidate schemas, migration and example harnesses](docs/formats.md) before contributing a case.
 
-**Demonstration.** An outside contributor adds a case using the guide. An independent maintainer verifies a fix. Record any help needed and mark unperformed trials as pending.
+**Demonstration.** An outside contributor adds a synthetic case and a separate maintainer verifies a fix in their own harness. [Both independent trials are pending](docs/formats.md#independent-trials).
 
 ## How we decide what comes next
 
-- If people struggle to obtain a recording, prioritize local capture.
-- If maintainers can replay an example but cannot check a fix, bring verification forward. It can ship independently of extra profiles.
+- If people struggle to obtain a recording, simplify the steps from local capture to a reviewed export.
+- If maintainers can replay a failure but struggle to check a fix, improve the harness examples before adding profiles.
 - Add a rule only with a failing case, a valid control and an explanation of what the evidence can establish. Keep the web interface, command line and CI on the same analysis engine.
 
 Use [synthetic examples](CONTRIBUTING.md#report-a-problem) in public discussions. Keep raw recordings private.

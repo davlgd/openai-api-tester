@@ -1,6 +1,6 @@
 # From a broken stream to a regression test
 
-This design example follows one synthetic failure through the [planned milestones](../ROADMAP.md). [Try `inspect` and `replay` offline](offline.md). [Run the regression test](verify.md) against fresh output.
+Follow one synthetic failure through the [milestones](../ROADMAP.md). [Try `inspect` and `replay` offline](offline.md). [Run the regression test](verify.md) against fresh output.
 
 ## Find the first conflict
 
@@ -52,7 +52,7 @@ Validate the test definition first. For a supported test, any proven contradicti
 
 ## What travels with a case
 
-The first offline release needs enough information to interpret a result later.
+The [candidate formats](formats.md) preserve context for readers checking a result later.
 
 - **Context.** Record the schema, analyzer, profile and rule set versions. Identify the observation point and whether the start and end are known. Allow an unknown value.
 - **Evidence.** Keep byte offsets and event positions for the input being inspected. Record the rule, expected relationship, observed relationship, confidence and next check. Separate transport facts, protocol rules, client behavior and model choices.
