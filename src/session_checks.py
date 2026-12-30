@@ -127,6 +127,17 @@ def suffix_matches(graph, expected, boundary, empty_turns):
     remaining = [row for row in expected if row["turn"] not in empty_turns]
     if not boundary and len(remaining) > len(graph.attempts):
         return False
+    # Even without an attempt, a recorded turn gives a lower bound for
+    # the position of its first attempt and everything ordered after it.
+    for pos, wanted in enumerate(expected):
+        turn = wanted["turn"]
+        if turn not in empty_turns or wanted["via"] != "initial":
+            continue
+        start = graph.turns[turn]
+        if start >= boundary:
+            required = sum(row["turn"] not in empty_turns for row in expected[pos + 1:])
+            if required > sum(attempt > start for attempt in graph.attempts):
+                return False
     for attempt, wanted in zip(reversed(graph.attempts), reversed(remaining)):
         if attempt < boundary:
             break
