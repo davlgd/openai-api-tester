@@ -174,6 +174,27 @@ class EvidenceTests(unittest.TestCase):
                 self.assertIn(gap, result["gaps"])
                 self.assertNotIn("sequence_gap", result["gaps"])
 
+    def test_missing_item_type_preserves_the_observed_index_and_identity(self):
+        for missing in (2, 3):
+            events = sample_events("collision")
+            del events[missing]["item"]["type"]
+            for count in (4, len(events)):
+                result = inspect(events[:count])
+                finding = result.report["finding"]
+                self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                                 ("index.collision", 3, 4))
+                with self.assertRaises(Unsupported):
+                    cases.export_case(result)
+        events = deepcopy(self.events)
+        events[2]["item"]["type"] = []
+        self.assertEqual(inspect(events).report["outcome"], "inconclusive")
+        events[3]["item"]["id"] = events[2]["item"]["id"]
+        self.assertEqual(inspect(events).report["finding"]["rule"], "item.reference")
+        events = sample_events("collision")[:4]
+        del events[2]["item"]["type"]
+        events[3]["sequence_number"] += 1
+        self.assertIn("unknown_boundary", inspect(events).report["gaps"])
+
     def test_sequence_restart_cannot_prove_collision_across_responses(self):
         for hide_previous in (True, False):
             events = deepcopy(self.events[:4])
@@ -344,6 +365,183 @@ class EvidenceTests(unittest.TestCase):
             result = stream(kind, closed, final)
             self.assertIn(reason, result["gaps"])
             self.assertEqual(result["outcome"], "inconclusive")
+
+    def test_late_type_checks_the_first_incompatible_channel(self):
+        def result(channels, kind, *, final=False, early=False):
+            events = self.events[:2]
+            opening = {"id": "m", "type": kind} if early else {"id": "m"}
+            events.append({"type": "response.output_item.added", "output_index": 0, "item": opening})
+            for name in channels:
+                events.append({"type": "response." + name, "output_index": 0, "item_id": "m",
+                               "content_index": 0, "delta": "", "arguments": "{}"})
+            item = {"type": kind, "id": "m", "content": [], "arguments": "{}"}
+            if final:
+                events.append({"type": "response.completed",
+                               "response": {"id": "demo", "status": "completed", "output": [item]}})
+            else:
+                events.append({"type": "response.output_item.done", "output_index": 0, "item": item})
+            for number, row in enumerate(events):
+                row["sequence_number"] = number
+            return inspect(events).report
+
+        for channel, allowed in [
+            ("function_call_arguments.delta", "function_call"), ("function_call_arguments.done", "function_call"),
+            ("output_text.delta", "message"), ("refusal.done", "message"),
+            ("reasoning_text.delta", "reasoning"), ("reasoning_summary_text.done", "reasoning"),
+        ]:
+            for kind in ("function_call", "message", "reasoning", "future"):
+                for final in (False, True):
+                    with self.subTest(channel=channel, kind=kind, final=final):
+                        report = result([channel], kind, final=final)
+                        if kind in (allowed, "future"):
+                            self.assertEqual(report["outcome"], "inconclusive")
+                        else:
+                            finding = report["finding"]
+                            self.assertEqual(finding["rule"], "output.final" if final else "item.reference")
+                            self.assertEqual((finding["previous"]["event"], finding["at"]["event"]), (4, 5))
+                            if not final:
+                                self.assertIn("channel", finding["observed"])
+            report = result([channel], "future", early=True)
+            self.assertIn("unknown_item_kind", report["gaps"])
+            self.assertEqual(report["outcome"], "inconclusive")
+        observed = ["output_text.delta", "reasoning_text.delta", "reasoning_text.done"]
+        for kind, earlier in (("message", 5), ("reasoning", 4), ("function_call", 4)):
+            finding = result(observed, kind)["finding"]
+            self.assertEqual((finding["previous"]["event"], finding["at"]["event"]), (earlier, 7))
+        for final in (False, True):
+            channels = ["content_part.added", "output_text.delta"]
+            for kind, earlier in (("reasoning", 5), ("function_call", 4)):
+                finding = result(channels, kind, final=final)["finding"]
+                self.assertEqual((finding["previous"]["event"], finding["at"]["event"]), (earlier, 6))
+            self.assertEqual(result(channels, "message", final=final)["outcome"], "inconclusive")
+
+    def test_first_conflict_uses_event_order_when_the_final_output_types_two_items(self):
+        opened = [{"type": "response.output_item.added", "output_index": slot, "item": {"id": name}}
+                  for slot, name in enumerate(("a", "b"))]
+        a = {"id": "a", "type": "function_call", "name": "other", "call_id": "c1", "arguments": "{}"}
+        b = {"id": "b", "type": "function_call", "name": "echo", "call_id": "c2", "arguments": "{}"}
+        for order in (opened, opened[::-1]):
+            events = self.events[:1] + order + [
+                {"type": "response.function_call_arguments.done", "output_index": 0,
+                 "item_id": "a", "name": "echo", "arguments": "{}"},
+                {"type": "response.function_call_arguments.done", "output_index": 1,
+                 "item_id": "b", "name": "echo", "arguments": "[]"},
+                {"type": "response.output_item.done", "output_index": 1, "item": {"id": "b", "arguments": "{}"}},
+                {"type": "response.completed", "response": {"id": "demo", "status": "completed", "output": [a, b]}},
+            ]
+            for n, event in enumerate(events):
+                event["sequence_number"] = n
+            report = inspect(events).report
+            finding = report["finding"]
+            self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                             ("arguments.value", 5, 6))
+            self.assertEqual(report["additional_conflicts"], 1)
+
+    def test_deferred_close_uses_fragment_coverage_at_the_close(self):
+        def result(gap, before, value="[]"):
+            events = self.events[:2] + [
+                {"type": "response.output_item.added", "output_index": 0, "item": {"id": "m", "arguments": ""}},
+                {"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "m", "delta": "{}"},
+                {"type": "response.output_item.done", "output_index": 0, "item": {"id": "m", "arguments": value}},
+                {"type": "response.completed", "response": {"id": "demo", "status": "completed", "output": [
+                    {"type": "function_call", "id": "m", "name": "echo", "call_id": "c", "arguments": value}]}}]
+            position = 4 if before else 5
+            if gap == "unknown":
+                events.insert(position, {"type": "response.future"})
+            if gap == "unlinked":
+                events.insert(position, {"type": "response.function_call_arguments.delta", "output_index": 0})
+            for n, event in enumerate(events):
+                event["sequence_number"] = n + int(gap == "sequence" and n >= position)
+            return inspect(events).report
+
+        for gap in ("unknown", "sequence", "unlinked"):
+            with self.subTest(gap=gap):
+                self.assertEqual(result(gap, True)["outcome"], "inconclusive")
+                self.assertEqual(result(gap, False, "{}")["outcome"], "inconclusive")
+                report = result(gap, False)
+                self.assertEqual(report["outcome"], "fail")
+                finding = report["finding"]
+                self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                                 ("arguments.value", 4, 5))
+
+    def test_late_call_type_checks_prior_values_only_for_the_same_item(self):
+        def result(opening, declared, closing, final):
+            events = self.events[:2] + [
+                {"type": "response.output_item.added", "output_index": 0, "item": {"id": "m", **opening}}]
+            if declared is not None:
+                events.append({"type": "response.function_call_arguments.done", "output_index": 0,
+                               "item_id": "m", **declared})
+            if closing is not None:
+                events.append({"type": "response.output_item.done", "output_index": 0,
+                               "item": {"id": "m", **closing}})
+            if final is not None:
+                events.append({"type": "response.completed",
+                               "response": {"id": "demo", "status": "completed", "output": [{"id": "m", **final}]}})
+            for number, row in enumerate(events):
+                row["sequence_number"] = number
+            return inspect(events).report
+
+        def conflict(report, rule, earlier, later):
+            self.assertEqual(report["outcome"], "fail")
+            finding = report["finding"]
+            self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                             (rule, earlier, later))
+
+        call = {"type": "function_call", "call_id": "c", "name": "echo", "arguments": "{}"}
+        for key in ("name", "arguments"):
+            declared = {"name": "echo", "arguments": "{}"}
+            changed = {**call, key: "different"}
+            for closing in (None, {}):
+                with self.subTest(field=key, closing=closing):
+                    conflict(result({}, declared, closing, changed), "output.final", 4, 5 if closing is None else 6)
+                    self.assertEqual(result({}, declared, closing, call)["outcome"], "inconclusive")
+            conflict(result({}, None, {key: "different"}, call), "output.final", 4, 5)
+        for key in ("name", "call_id"):
+            opened = {key: "different"}
+            conflict(result(opened, None, call, None), "item.reference", 3, 4)
+            conflict(result(opened, None, {}, call), "output.final", 3, 5)
+            for kind in (None, "future", "message", "reasoning"):
+                self.assertEqual(result(opened, None, {**call, "type": kind}, None)["outcome"], "inconclusive")
+            self.assertEqual(result(opened, None, None, {**call, "id": None})["outcome"], "inconclusive")
+        # A late type links the earlier opening and declaration without
+        # replacing either source with the event that revealed the type.
+        conflict(result({"name": "echo"}, {"name": "other"}, call, None), "item.reference", 3, 4)
+        conflict(result({}, {"arguments": "[]"}, {"arguments": "{}"}, call), "arguments.value", 4, 5)
+        self.assertEqual(result({"name": "echo"}, {"name": "other"}, None, None)["outcome"], "inconclusive")
+
+    def test_auxiliary_channels_and_initial_message_parts(self):
+        def result(kind, event, opened=...):
+            item = {"type": kind, "id": "m"}
+            start = item if opened is ... else {**item, "content": opened}
+            text = {"type": "output_text", "text": "Hi"}
+            final = {**item, "content": [text]} if kind == "message" else item
+            events = self.events[:2] + [
+                {"type": "response.output_item.added", "output_index": 0, "item": start},
+                {"item_id": "m", "output_index": 0, "content_index": 0, **event},
+                {"type": "response.output_item.done", "output_index": 0, "item": final},
+                {"type": "response.completed",
+                 "response": {"id": "demo", "status": "completed", "output": [final]}},
+            ]
+            for i, row in enumerate(events):
+                row["sequence_number"] = i
+            return inspect(events).report
+
+        message = {"type": "response.output_text.delta", "delta": "Hi"}
+        reasoning = {"type": "response.reasoning_text.delta", "delta": "Hi"}
+        refusal = {"type": "refusal", "refusal": "No"}
+        part = {"type": "response.content_part.added"}
+        for kind, event in [("reasoning", message), ("reasoning", {"type": "response.refusal.done"}),
+                            ("reasoning", {**part, "part": refusal}), ("message", reasoning)]:
+            finding = result(kind, event)["finding"]
+            self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                             ("item.reference", 3, 4))
+        self.assertEqual(result("reasoning", reasoning)["outcome"], "pass")
+        self.assertEqual(result("reasoning", {**part, "part": {"type": "future"}})["outcome"],
+                         "inconclusive")
+        self.assertEqual(result("message", message, [])["outcome"], "pass")
+        self.assertEqual(result("message", message, None)["outcome"], "pass")
+        self.assertEqual(result("message", message, {})["outcome"], "inconclusive")
+        self.assertIn("uncertain_message_part", result("message", message, [refusal])["gaps"])
 
     def test_complete_text_and_partial_starts(self):
         message = {"type": "message", "id": "m", "role": "assistant", "content": []}

@@ -75,7 +75,7 @@ def markdown(report, reason):
         lines.extend(["", f"**Expected** · {rule.expected}", "", f"**Next check** · {rule.next_check}",
                       "", f"**Limit** · {rule.limit}", ""])
         if report["additional_conflicts"]:
-            lines += [f"Other conflicts after this finding · {report['additional_conflicts']}", ""]
+            lines += [f"Other conflicts · {report['additional_conflicts']}", ""]
     if report["gaps"]:
         lines += ["## Evidence gaps", ""]
         lines += ["- " + gap.replace("_", " ").capitalize() for gap in report["gaps"]]

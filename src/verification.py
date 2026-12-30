@@ -12,29 +12,58 @@ def check(outcome, reason, event=None, slot=None):
             "slot": slot}
 
 
+def call_evidence(item, source):
+    """When could the verifier first interpret this field as part of a call?"""
+    if item.kind == "function_call" and source is not item.arguments_done:
+        typed = item.identity["type"][1]
+        if typed.number > source.number:
+            return typed
+    return source
+
+
+def declarations(item):
+    """Argument completion names its own channel, even before a typed close."""
+    if item.arguments_done:
+        yield item.arguments_done, item.arguments_done.value
+    if item.kind == "function_call" and item.closed:
+        yield item.closed, item.closed.value["item"]
+
+
 def mapping(response, calls):
-    owners = {}
+    identities = []
+    failures = []
     partial = len(response.items) != len(calls)
     for slot, item in response.items.items():
         if slot >= len(calls):
             # Report only the bounded number of expected items, never an untrusted index.
-            return check("fail", "unexpected_slot", item.opening)
-        if item.kind != "function_call":
-            return check("fail", "unexpected_type", item.opening, slot)
+            failures.append(check("fail", "unexpected_slot", item.opening))
+            continue
+        if item.kind not in (None, "function_call"):
+            failures.append(check("fail", "unexpected_type", item.identity["type"][1], slot))
         if not identifier(item.function) or not identifier(item.call_id):
             partial = True
-        # A later observation may establish a mismatch even if the opening
-        # was incomplete. Keep the actual source for each identity field.
-        if "name" in item.identity:
-            name, source = item.identity["name"]
-            if name != calls[slot].function:
-                return check("fail", "wrong_function", source, slot)
+        # A name may first appear at argument completion. Check each
+        # declaration directly so a later disagreement retains its source.
+        name, first = item.identity.get("name", (None, None))
+        if first and name != calls[slot].function:
+            failures.append(check("fail", "wrong_function", call_evidence(item, first), slot))
+        for source, fields in declarations(item):
+            name = fields.get("name")
+            if source is not first and identifier(name) and name != calls[slot].function:
+                failures.append(check("fail", "wrong_function", call_evidence(item, source), slot))
         if "call_id" in item.identity:
             value, source = item.identity["call_id"]
-            if value in owners:
-                event, index = max((source, slot), owners[value], key=lambda pair: pair[0].number)
-                return check("fail", "shared_call_id", event, index)
-            owners[value] = source, slot
+            identities.append((call_evidence(item, source), slot, value))
+    # A missing opening field can first appear after several other calls.
+    # Only the second observation of a shared ID establishes the conflict.
+    seen = set()
+    for source, slot, value in sorted(identities, key=lambda row: row[0].number):
+        if value in seen:
+            failures.append(check("fail", "shared_call_id", source, slot))
+            break
+        seen.add(value)
+    if failures:
+        return min(failures, key=lambda row: row["at"]["event"])
     if partial:
         return check("inconclusive", "missing_call_identity")
     return check("pass", "distinct_calls")
@@ -45,7 +74,7 @@ def arguments(response, calls):
     failures = []
     for slot, expected in enumerate(calls):
         item = response.items.get(slot)
-        if item is None or item.kind != "function_call":
+        if item is None:
             partial = True
             continue
         # A later gap or completion cannot displace an earlier proven mismatch.
@@ -59,17 +88,17 @@ def arguments(response, calls):
         if (not item.first_delta or not item.fragments_known or response.fragment_gap
                 or not item.arguments_done):
             partial = True
-        elif offset != len(expected.arguments):
+        # A later gap cannot extend the fragment sequence that already ended.
+        if (item.first_delta and item.arguments_done and item.fragments_known_at_done
+                and offset != len(expected.arguments)):
             failures.append(check("fail", "wrong_fragments", item.arguments_done, slot))
-        for event, container in ((item.arguments_done, None), (item.closed, "item")):
-            if not event:
-                partial = True
-                continue
-            fields = event.value[container] if container else event.value
+        if item.kind != "function_call" or not item.closed:
+            partial = True
+        for event, fields in declarations(item):
             if not isinstance(fields.get("arguments"), str):
                 partial = True
             elif fields["arguments"] != expected.arguments:
-                failures.append(check("fail", "wrong_arguments", event, slot))
+                failures.append(check("fail", "wrong_arguments", call_evidence(item, event), slot))
     if failures:
         return min(failures, key=lambda row: row["at"]["event"])
     if partial:
@@ -77,17 +106,30 @@ def arguments(response, calls):
     return check("pass", "assembled_arguments_match")
 
 
-def call_status(fields, event, slot):
-    if fields.get("status") in ("in_progress", "incomplete", "failed", "cancelled"):
+def reported_error(fields):
+    """Distinguish an explicit failure from a field we cannot interpret."""
+    details = (fields.get("error"), fields.get("incomplete_details"))
+    if any(isinstance(value, dict) and value for value in details):
+        return "fail"
+    if any(value is not None for value in details):
+        return "inconclusive"
+    return None
+
+
+def call_status(fields, event, slot, *, opening=False):
+    problem = reported_error(fields)
+    if problem == "fail":
+        return check("fail", "reported_failure", event, slot)
+    status = fields.get("status")
+    if status in ("incomplete", "failed", "cancelled") or (not opening and status == "in_progress"):
         return check("fail", "unfinished_call", event, slot)
-    if "status" in fields and fields["status"] != "completed":
+    if problem or ("status" in fields and status != ("in_progress" if opening else "completed")):
         return check("inconclusive", "unknown_call_status", event, slot)
     return None
 
 
 def completion(response, calls):
-    start = response.first.value["response"]
-    partial = "output" in start and start["output"] != []
+    partial = False
     states = {"response.created": ("queued", "in_progress"), "response.queued": ("queued",),
               "response.in_progress": ("in_progress",), "response.completed": ("completed",)}
     checkpoints = [response.first, *response.progress]
@@ -102,18 +144,19 @@ def completion(response, calls):
             continue
         if "status" in fields and fields["status"] not in states[kind]:
             partial = True
-        for key in ("error", "incomplete_details"):
-            details = fields.get(key)
-            if isinstance(details, dict) and details:
-                failures.append(check("fail", "reported_failure", event))
-            if details is not None:
-                partial = True
-    for slot, item in response.items.items():
-        opening = item.opening.value["item"]
-        if "status" in opening and opening["status"] != "in_progress":
+        if kind != "response.completed" and fields.get("output", []) != []:
             partial = True
-        if item.kind == "function_call" and item.closed and slot < len(calls):
-            status = call_status(item.closed.value["item"], item.closed, slot)
+        problem = reported_error(fields)
+        if problem == "fail":
+            failures.append(check("fail", "reported_failure", event))
+        partial |= bool(problem)
+    for slot, item in response.items.items():
+        if item.kind not in (None, "function_call") or slot >= len(calls):
+            continue
+        for event in (item.opening, item.closed):
+            if not event:
+                continue
+            status = call_status(event.value["item"], event, slot, opening=event is item.opening)
             if status and status["outcome"] == "fail":
                 failures.append(status)
             partial |= bool(status)

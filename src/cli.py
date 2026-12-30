@@ -235,7 +235,7 @@ def describe(report):
             f"Next check: {finding['next_check']}",
         ]
     if report["additional_conflicts"]:
-        lines.append(f"Other conflicts after this finding: {report['additional_conflicts']}")
+        lines.append(f"Other conflicts: {report['additional_conflicts']}")
     if report["gaps"]:
         lines.append("Limits: " + ", ".join(s.replace("_", " ") for s in report["gaps"]))
     if report["unevaluated"]:

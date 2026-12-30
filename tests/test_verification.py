@@ -42,6 +42,79 @@ class VerificationTests(unittest.TestCase):
             with self.assertRaises(InputError):
                 load({**EXPECTED, **bad})
 
+    def test_untyped_opening_does_not_establish_a_wrong_call_type(self):
+        events = convert(REQUEST, "fixed")
+        del events[1]["item"]["type"]
+        result = verification.verify(load(EXPECTED), render(events))
+        self.assertEqual(result["outcome"], "inconclusive")
+        self.assertEqual(result["checks"]["mapping"]["reason"], "missing_call_identity")
+
+    def test_argument_declaration_stands_on_its_own_after_an_untyped_opening(self):
+        for key, check in (("name", "mapping"), ("arguments", "arguments")):
+            events = convert(REQUEST, "fixed")
+            del events[1]["item"]["type"]
+            events[7][key] = "other"
+            for end in (8, 9, len(events)):
+                result = verification.verify(load(EXPECTED), render(events[:end]))
+                row = result["checks"][check]
+                self.assertEqual((row["outcome"], row["at"]["event"]), ("fail", 8))
+            del events[7]["item_id"]
+            self.assertEqual(outcome(events), "inconclusive")
+
+    def test_bad_delta_after_untyped_opening_needs_a_known_prefix(self):
+        events = convert(REQUEST, "fixed")
+        del events[1]["item"]["type"]
+        events[3]["delta"] = "other"
+        for end in (4, 8, 9, len(events)):
+            report = verification.verify(load(EXPECTED), render(events[:end]))
+            row = report["checks"]["arguments"]
+            self.assertEqual((row["reason"], row["at"]["event"]), ("wrong_fragments", 4))
+        for value in (None, "prefix"):
+            events[1]["item"]["arguments"] = value
+            self.assertEqual(outcome(events), "inconclusive")
+        del events[1]["item"]["arguments"]
+        self.assertEqual(outcome(events), "inconclusive")
+        events[1]["item"]["arguments"] = ""
+        events[3]["sequence_number"] += 1
+        self.assertEqual(outcome(events[:4]), "inconclusive")
+
+    def test_failed_untyped_opening_already_contradicts_a_successful_call(self):
+        for update, reason in [
+            ({"status": "failed"}, "unfinished_call"),
+            ({"error": {"message": "private"}}, "reported_failure"),
+            ({"incomplete_details": {"reason": "private"}}, "reported_failure"),
+        ]:
+            rows = convert(REQUEST, "fixed")
+            del rows[1]["item"]["type"]
+            rows[1]["item"].update(update)
+            for end in (2, 9, len(rows)):
+                with self.subTest(update=update, end=end):
+                    report = verification.verify(load(EXPECTED), render(rows[:end]))
+                    check = report["checks"]["completed-output"]
+                    self.assertEqual((report["outcome"], check["reason"], check["slot"], check["at"]["event"]),
+                                     ("fail", reason, 0, 2))
+                    self.assertNotIn("private", json.dumps(report))
+            rows[8]["item"]["type"] = "message"
+            report = verification.verify(load(EXPECTED), render(rows[:9]))
+            self.assertEqual(report["checks"]["mapping"]["reason"], "unexpected_type")
+
+    def test_matching_close_can_prove_failure_after_an_untyped_opening(self):
+        for change, check, reason in [
+            ({"name": "other"}, "mapping", "wrong_function"),
+            ({"type": "message"}, "mapping", "unexpected_type"),
+            ({"arguments": "{}"}, "arguments", "wrong_arguments"),
+            ({"error": {"code": "invalid"}}, "completed-output", "reported_failure"),
+            ({"status": "failed"}, "completed-output", "unfinished_call"),
+        ]:
+            events = convert(REQUEST, "fixed")
+            del events[1]["item"]["type"]
+            events[8]["item"].update(change)
+            for end in (9, len(events)):
+                result = verification.verify(load(EXPECTED), render(events[:end]))
+                row = result["checks"][check]
+                self.assertEqual((result["outcome"], row["reason"], row["at"]["event"]),
+                                 ("fail", reason, 9))
+
     def test_worked_example(self):
         schema = json.loads((ROOT / "docs/schemas/verification-v1.json").read_bytes())
         Draft202012Validator.check_schema(schema)
@@ -140,6 +213,83 @@ class VerificationTests(unittest.TestCase):
             result = verification.verify(load(EXPECTED), render(events))
             self.assertEqual(result["checks"]["arguments"]["outcome"], "inconclusive")
 
+    def test_mapping_keeps_the_first_observed_mismatch_across_slots(self):
+        events = convert(REQUEST, "fixed")
+        del events[1]["item"]["name"]
+        events[2]["item"]["name"] = "wrong-B"
+        events[7]["name"] = "wrong-A"
+        for size in range(3, len(events) + 1):
+            report = verification.verify(load(EXPECTED), render(events[:size]))
+            mismatch = report["checks"]["mapping"]
+            self.assertEqual((mismatch["reason"], mismatch["slot"], mismatch["at"]["event"]),
+                             ("wrong_function", 1, 3))
+
+    def test_late_type_cannot_move_a_mapping_failure_before_its_proof(self):
+        events = convert(REQUEST, "fixed")
+        del events[1]["item"]["type"]
+        events[1]["item"]["name"] = "wrong-A"
+        events[2]["item"]["name"] = "wrong-B"
+        for size in range(3, len(events) + 1):
+            report = verification.verify(load(EXPECTED), render(events[:size]))
+            mismatch = report["checks"]["mapping"]
+            self.assertEqual((mismatch["reason"], mismatch["slot"], mismatch["at"]["event"]),
+                             ("wrong_function", 1, 3))
+
+        events = convert(REQUEST, "fixed")
+        del events[1]["item"]["type"]
+        events[1]["item"]["call_id"] = events[2]["item"]["call_id"]
+        self.assertEqual(outcome(events[:8]), "inconclusive")
+        result = verification.verify(load(EXPECTED), render(events[:9]))
+        mismatch = result["checks"]["mapping"]
+        self.assertEqual((mismatch["reason"], mismatch["slot"], mismatch["at"]["event"]),
+                         ("shared_call_id", 0, 9))
+
+        for key, check in (("name", "mapping"), ("arguments", "arguments")):
+            events = convert(REQUEST, "fixed")
+            del events[1]["item"]["type"], events[8]["item"]["type"]
+            events[8]["item"][key] = "changed"
+            self.assertEqual(outcome(events[:-1]), "inconclusive")
+            report = verification.verify(load(EXPECTED), render(events))
+            self.assertEqual(report["checks"][check]["at"]["event"], len(events))
+
+    def test_second_shared_id_can_precede_the_first_slots_identity(self):
+        request = {"tasks": [*REQUEST["tasks"], {"id": "C", "n": 3}]}
+        definition = {**EXPECTED, "calls": [*EXPECTED["calls"], EXPECTED["calls"][0]]}
+        events = convert(request, "fixed")
+        del events[1]["item"]["call_id"]
+        events[2]["item"]["call_id"] = events[3]["item"]["call_id"] = "shared"
+        next(e["item"] for e in events if e["type"] == "response.output_item.done")["call_id"] = "shared"
+        result = verification.verify(load(definition), render(events))
+        conflict = result["checks"]["mapping"]
+        self.assertEqual((conflict["reason"], conflict["slot"], conflict["at"]["event"]),
+                         ("shared_call_id", 2, 4))
+
+    def test_short_fragments_are_decisive_at_argument_completion(self):
+        for gap in ("unknown", "sequence", "unlinked"):
+            for before in (False, True):
+                for short in (False, True):
+                    with self.subTest(gap=gap, before=before, short=short):
+                        rows = convert(REQUEST, "fixed")
+                        if short:
+                            rows[5]["delta"] = rows[5]["delta"][:-1]
+                        del rows[7]["arguments"]
+                        pos = 7 if before else 8
+                        if gap == "unknown":
+                            rows.insert(pos, {"type": "response.future"})
+                        if gap == "unlinked":
+                            rows.insert(pos, {"type": "response.function_call_arguments.delta", "output_index": 0})
+                        for n, row in enumerate(rows):
+                            row["sequence_number"] = n + int(gap == "sequence" and n >= pos)
+                        result = verification.verify(load(EXPECTED), render(rows))
+                        arguments = result["checks"]["arguments"]
+                        if short and not before:
+                            self.assertEqual(arguments["outcome"], "fail")
+                            self.assertEqual((arguments["reason"], arguments["at"]["event"]), ("wrong_fragments", 8))
+                            self.assertEqual(result["outcome"], "fail")
+                        else:
+                            self.assertEqual(arguments["outcome"], "inconclusive")
+                            self.assertEqual(result["outcome"], "inconclusive")
+
     def test_bad_prefix_is_decisive_only_when_fragments_are_known(self):
         for size in (4, 5, 6, 7):
             self.assertEqual(outcome(convert(REQUEST, "fixed")[:size]), "inconclusive")
@@ -200,6 +350,41 @@ class VerificationTests(unittest.TestCase):
             for i, row in enumerate(rows):
                 row["sequence_number"] = i
             self.assertEqual(outcome(rows), wanted)
+
+    def test_item_failure_evidence_at_open_close_and_final_output(self):
+        for key in ("error", "incomplete_details"):
+            for value, expected in (({"reason": "private"}, "fail"), (None, "pass"),
+                                    ({}, "inconclusive"), ("private", "inconclusive")):
+                for event in (2, 9, 12):
+                    with self.subTest(key=key, event=event, outcome=expected):
+                        rows = convert(REQUEST, "fixed")
+                        item = rows[event - 1]
+                        fields = item["item"] if event != 12 else item["response"]["output"][0]
+                        fields[key] = value
+                        result = verification.verify(load(EXPECTED), render(rows))
+                        self.assertEqual(result["outcome"], expected)
+                        self.assertNotIn("private", json.dumps(result) + verification.describe(result))
+                        if expected == "fail":
+                            reason = result["checks"]["completed-output"]
+                            self.assertEqual((reason["reason"], reason["slot"], reason["at"]["event"]),
+                                             ("reported_failure", 0, event))
+        rows = convert(REQUEST, "fixed")
+        rows[1]["item"]["status"] = "failed"
+        rows[8]["item"]["error"] = {"reason": "later"}
+        first = verification.verify(load(EXPECTED), render(rows))["checks"]["completed-output"]
+        self.assertEqual((first["reason"], first["at"]["event"]), ("unfinished_call", 2))
+
+    def test_all_progress_snapshots_must_support_a_clean_start(self):
+        for status in ("queued", "in_progress"):
+            for output, verdict in (([], "pass"), ("broken", "inconclusive"), ([{}], "inconclusive")):
+                rows = convert(REQUEST, "fixed")
+                rows.insert(1, {"type": "response." + status, "response": {
+                    "id": "trial", "status": status, "output": output}})
+                for i, row in enumerate(rows):
+                    row["sequence_number"] = i
+                self.assertEqual(outcome(rows), verdict)
+                rows[-1]["response"]["output"].pop()
+                self.assertEqual(outcome(rows), "fail")
 
     def test_a_later_gap_cannot_repair_a_known_bad_prefix(self):
         for later in ({"sequence_number": 7}, {"type": "response.future"},

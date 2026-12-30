@@ -42,10 +42,10 @@ RULES = {
         "Needs two different item IDs in the same response. Does not identify the responsible component.",
     ),
     "item.reference": Rule(
-        "An item keeps its identifier, type, output index and call identity.",
-        "An event changes the item identity or index.",
-        "A fragment can reach the wrong call.",
-        "Trace the item identifier from opening to completion.",
+        "An item keeps its identity and index. Its events use channels compatible with its type.",
+        "An event changes the item identity or index, or uses an incompatible channel.",
+        "A client may attach data to the wrong item or discard it.",
+        "Compare the item ID, index, type, call identity and event channel.",
         "Only known fields can contradict one another. A missing reference leaves a gap.",
     ),
     "item.lifecycle": Rule(
@@ -85,7 +85,7 @@ def index(value):
 class Item:
     opening: Event
     name: str
-    kind: str
+    kind: str | None
     call_id: str | None
     function: str | None
     fragments: list[str] = field(default_factory=list)
@@ -96,9 +96,12 @@ class Item:
     arguments: str | None = None
     argument_source: Event | None = None
     fragments_known: bool = True
+    fragments_known_at_done: bool = False
+    fragments_known_at_close: bool = False
     identity: dict[str, tuple[str, Event]] = field(default_factory=dict)
     outputs: dict[int, tuple[str, Event]] = field(default_factory=dict)
     outputs_known: bool = True
+    pending_channels: dict[tuple[str, ...], Event] = field(default_factory=dict)
 
 
 @dataclass
@@ -156,14 +159,16 @@ class Analyzer:
     def conflict(self, key, earlier, event):
         if self.finding is not None:
             self.additional += 1
-        else:
-            rule = RULES[key]
-            self.finding = {
-                "rule": key, "category": "profile", "severity": "error",
-                "confidence": "observed", "previous": earlier.position(), "at": event.position(),
-                "expected": rule.expected, "observed": rule.observed,
-                "impact": rule.impact, "next_check": rule.next_check,
-            }
+            # A late type can expose a conflict before one already reported.
+            if event.number >= self.finding["at"]["event"]:
+                return
+        rule = RULES[key]
+        self.finding = {
+            "rule": key, "category": "profile", "severity": "error",
+            "confidence": "observed", "previous": earlier.position(), "at": event.position(),
+            "expected": rule.expected, "observed": rule.observed,
+            "impact": rule.impact, "next_check": rule.next_check,
+        }
 
     def track_sequence(self, event):
         current = self.current
@@ -297,21 +302,30 @@ class Analyzer:
             elif name in current.by_name:
                 prior = current.items[current.by_name[name]]
                 self.conflict("item.reference", prior.opening, event)
-            elif not identifier(obj.get("type")):
-                self.gap("missing_item_type")
             else:
+                # The ID and slot are already evidence, even without a type.
+                item_type = obj.get("type") if identifier(obj.get("type")) else None
                 current.by_name[name] = slot
-                current.items[slot] = Item(event, name, obj["type"], obj.get("call_id"), obj.get("name"))
-                item = current.items[slot]
+                call = obj if item_type == "function_call" else {}
+                item = Item(event, name, item_type, call.get("call_id"), call.get("name"))
+                current.items[slot] = item
                 item.fragments_known = not (
                     name in current.early_names or slot in current.early_slots
                 )
+                if item.kind not in ("function_call", "message", "reasoning"):
+                    self.gap("missing_item_type" if item.kind is None else "unknown_item_kind")
+                    # A later argument delta names its own channel, but a
+                    # known prefix still needs an explicitly empty start.
+                    item.fragments_known &= obj.get("arguments") == ""
+                    fields = ("id",) if item.kind is None else ("id", "type")
+                    self.check_identity(item, obj, event, fields=fields)
+                    return
                 self.check_identity(item, obj, event)
-                if obj["type"] not in ("function_call", "message", "reasoning"):
-                    self.gap("unknown_item_kind")
-                if obj["type"] == "function_call":
+                if item.kind == "message" and obj.get("content") is not None:
+                    self.message_parts(item, obj, event)
+                if item.kind == "function_call":
                     if obj.get("arguments") not in (None, ""):
-                        current.items[slot].fragments_known = False
+                        item.fragments_known = False
                         self.gap("initial_arguments", "arguments.value")
             return
         if item is None:
@@ -326,23 +340,23 @@ class Analyzer:
         elif item.closed:
             self.conflict("item.lifecycle", item.closed, event)
         elif kind == "response.output_item.done":
+            # Later gaps cannot explain a mismatch already present at close.
+            item.fragments_known_at_close = item.fragments_known and not current.fragment_gap
+            self.learn_type(item, obj, event, "item.reference")
             self.check_identity(item, obj, event)
             if item.kind == "message":
                 self.message_parts(item, obj, event)
             if item.kind == "function_call":
                 if not item.arguments_done or not item.first_delta:
                     self.gap("incomplete_arguments", "arguments.value")
-                self.check_arguments(item, event, obj.get("arguments"))
+                self.check_arguments(item, event, obj.get("arguments"), known=item.fragments_known_at_close)
             item.closed = event
         elif kind in AUXILIARY:
-            if item.kind == "message":
-                part = data.get("part")
-                output = part.get("type") if isinstance(part, dict) else kind.split(".")[1]
-                self.message_part(item, data.get("content_index"), output, event)
-            if item.kind == "function_call":
-                self.conflict("item.reference", item.opening, event)
+            self.check_channel(item, event)
         else:
-            if item.kind != "function_call":
+            if item.kind is None:
+                item.pending_channels.setdefault(("function_call",), event)
+            if item.kind in ("message", "reasoning"):
                 self.conflict("item.reference", item.opening, event)
             elif item.arguments_done:
                 self.conflict("item.lifecycle", item.arguments_done, event)
@@ -358,8 +372,66 @@ class Analyzer:
             else:
                 if "name" in data:
                     self.check_identity(item, data, event, fields=("name",))
-                self.check_arguments(item, event, data.get("arguments"))
+                item.fragments_known_at_done = item.fragments_known and not current.fragment_gap
+                self.check_arguments(item, event, data.get("arguments"), known=item.fragments_known_at_done)
                 item.arguments_done = event
+
+    def learn_type(self, item, value, event, rule):
+        """A matching close or final item can give meaning to earlier fields."""
+        kind = value.get("type")
+        if item.kind is not None or not identifier(kind) or value.get("id") != item.name:
+            return
+        item.kind = kind
+        opening = item.opening.value["item"]
+        if kind == "function_call":
+            # Keep the actual sources in chronological order. Do not treat
+            # fields learned later as a complete, typed opening.
+            for key in ("call_id", "name"):
+                if identifier(opening.get(key)):
+                    prior = item.identity.get(key)
+                    if prior and prior[0] != opening[key]:
+                        self.conflict("item.reference", item.opening, prior[1])
+                    item.identity[key] = (opening[key], item.opening)
+            if item.closed:
+                # The close was itself untyped. It can supply a declaration
+                # even if no argument completion was recorded.
+                closed = item.closed.value["item"]
+                self.check_identity(item, closed, item.closed, fields=("call_id", "name"))
+                self.check_arguments(item, item.closed, closed.get("arguments"), known=item.fragments_known_at_close)
+        self.check_prior_channels(item, kind, event, rule)
+
+    def check_prior_channels(self, item, kind, event, rule):
+        # Insertion order preserves the first use of each known channel.
+        # A future item kind has no established set of allowed channels.
+        if kind in ("message", "reasoning", "function_call"):
+            for allowed, earlier in item.pending_channels.items():
+                if kind not in allowed:
+                    self.conflict(rule, earlier, event)
+                    break
+
+    def check_channel(self, item, event):
+        data = event.value
+        channel = data["type"].split(".")[1]
+        if channel == "content_part":
+            part = data.get("part")
+            channel = part.get("type") if isinstance(part, dict) else None
+        message = channel in ("output_text", "refusal")
+        reasoning = channel in ("reasoning_text", "reasoning_summary_part", "reasoning_summary_text")
+        # A part with unknown content still cannot belong to a function call.
+        allowed = ("message", "reasoning")
+        if message:
+            allowed = ("message",)
+        elif reasoning:
+            allowed = ("reasoning",)
+        if item.kind is None:
+            item.pending_channels.setdefault(allowed, event)
+            return
+        if item.kind in ("message", "reasoning", "function_call") and item.kind not in allowed:
+            self.conflict("item.reference", item.opening, event)
+        elif item.kind == "message":
+            self.message_part(item, data.get("content_index"), channel, event)
+        elif item.kind == "reasoning" and not reasoning:
+            self.gap("unknown_message_part", "output.final")
 
     def message_part(self, item, slot, kind, event):
         if not index(slot) or kind not in ("output_text", "refusal"):
@@ -401,14 +473,13 @@ class Analyzer:
                 self.conflict(rule, item.identity[key][1], event)
                 return
 
-    def check_arguments(self, item, event, value):
+    def check_arguments(self, item, event, value, *, known):
         if not isinstance(value, str):
             self.gap("missing_arguments", "arguments.value")
             return
         if item.arguments is not None and value != item.arguments:
             self.conflict("arguments.value", item.arguments_done or item.opening, event)
-        elif (not self.current.fragment_gap and item.fragments_known and item.first_delta
-              and "".join(item.fragments) != value):
+        elif known and item.first_delta and "".join(item.fragments) != value:
             self.conflict("arguments.value", item.first_delta, event)
         item.arguments = value
         item.argument_source = event
@@ -430,6 +501,7 @@ class Analyzer:
             if not isinstance(output[slot], dict):
                 self.gap("missing_final_item", "output.final")
                 continue
+            self.learn_type(item, output[slot], event, "output.final")
             self.check_identity(item, output[slot], event, "output.final")
             if item.kind == "message":
                 self.message_parts(item, output[slot], event)
