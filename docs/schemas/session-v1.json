@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private session observations",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","profile","ruleset","coverage","events"],
+  "properties": {
+    "schema": {"const":"oat.session/1"},
+    "profile": {"const":"agent-session/1"},
+    "ruleset": {"const":"session/1"},
+    "coverage": {"enum":["complete","partial"]},
+    "events": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"$ref":"#/$defs/turn"},
+          {"$ref":"#/$defs/attempt"},
+          {"$ref":"#/$defs/delivery"},
+          {"$ref":"#/$defs/receipt"},
+          {"$ref":"#/$defs/result"},
+          {"$ref":"#/$defs/effect"},
+          {"$ref":"#/$defs/end"}
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 512
+    }
+  },
+  "$defs": {
+    "id": {"type":"string","minLength":1,"maxLength":128},
+    "point": {"enum":["unknown","client-input","server-output","gateway-input","gateway-output"]},
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","mode","parent","previous_response","inputs"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"turn"},
+        "point": {"$ref":"#/$defs/point"},
+        "mode": {"enum":["root","history","stored"]},
+        "parent": {"oneOf":[{"type":"null"}, {"$ref":"#/$defs/id"}]},
+        "previous_response": {"oneOf":[{"type":"null"}, {"$ref":"#/$defs/id"}]},
+        "inputs": {
+          "oneOf": [
+            {"type":"null"},
+            {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":0,"maxItems":64,"uniqueItems":true}
+          ]
+        }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","turn","via","previous","response"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"attempt"},
+        "point": {"$ref":"#/$defs/point"},
+        "turn": {"$ref":"#/$defs/id"},
+        "via": {"enum":["initial","retry","resume","fallback"]},
+        "previous": {"oneOf":[{"type":"null"}, {"$ref":"#/$defs/id"}]},
+        "response": {"oneOf":[{"type":"null"}, {"$ref":"#/$defs/id"}]}
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","attempt","index","call_id","operation","function","arguments"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"delivery"},
+        "point": {"$ref":"#/$defs/point"},
+        "attempt": {"$ref":"#/$defs/id"},
+        "index": {"type":"integer","minimum":0,"maximum":511},
+        "call_id": {"$ref":"#/$defs/id"},
+        "operation": {"oneOf":[{"type":"null"}, {"$ref":"#/$defs/id"}]},
+        "function": {"$ref":"#/$defs/id"},
+        "arguments": {"type":"string","maxLength":8192}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","attempt","call_id","execution"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"receipt"},
+        "point": {"$ref":"#/$defs/point"},
+        "attempt": {"$ref":"#/$defs/id"},
+        "call_id": {"$ref":"#/$defs/id"},
+        "execution": {"$ref":"#/$defs/id"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","attempt","call_id"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"result"},
+        "point": {"$ref":"#/$defs/point"},
+        "attempt": {"$ref":"#/$defs/id"},
+        "call_id": {"$ref":"#/$defs/id"}
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","execution","effect"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"effect"},
+        "point": {"$ref":"#/$defs/point"},
+        "execution": {"$ref":"#/$defs/id"},
+        "effect": {"$ref":"#/$defs/id"}
+      }
+    },
+    "end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","kind","point","attempt","status"],
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "kind": {"const":"end"},
+        "point": {"$ref":"#/$defs/point"},
+        "attempt": {"$ref":"#/$defs/id"},
+        "status": {"enum":["completed","interrupted","failed"]}
+      }
+    }
+  }
+}
