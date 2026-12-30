@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.7.0). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.8.0). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.7.0-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.8.0-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -43,6 +43,10 @@ openai-api-tester live --target http://127.0.0.1:8080/v1 --scenario models
 ```
 
 This prints a plan without a connection. [Review the scenarios, limits and private recording options](https://github.com/davlgd/openai-api-tester/blob/main/docs/live.md) before considering `--execute`. Live requests may incur charges.
+
+## Follow a session across retries
+
+Inspect a sequence of turns offline. [Run the session example](https://github.com/davlgd/openai-api-tester/blob/main/docs/sessions.md) to trace a missing result through a retry and a fallback. The timeline links to the same evidence as the machine report.
 
 ## Using the web tester
 

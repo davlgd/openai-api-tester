@@ -8,7 +8,7 @@ Our goal is to take a failure like this from a private recording to a small, sha
 
 ## Milestones
 
-Released through 0.7.0. See the [offline guide](docs/offline.md), [local timeline](docs/sharing.md), [comparison](docs/compare.md), [regression test](docs/verify.md) and [live checks](docs/live.md). Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
+Released through 0.8.0. See the [offline guide](docs/offline.md), [local timeline](docs/sharing.md), [comparison](docs/compare.md), [regression test](docs/verify.md), [live checks](docs/live.md) and [sessions](docs/sessions.md). Later targets describe the proposed sequence. Each milestone has a demonstration that can change what we prioritize next.
 
 | Target | What you will be able to do |
 | --- | --- |

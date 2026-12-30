@@ -110,10 +110,14 @@ Choose `server-output`, `gateway-input`, `gateway-output` or `client-input` to m
 | `verify` | [Verification](schemas/verification-v1.json) | The fresh recording satisfied all independently selected checks. |
 | `inspect-run` | [Run result](schemas/live-v1.json) | The recorded probes completed and supplied their expected evidence. No request is repeated. |
 | `report-run` | [Share preview](schemas/share-v1.json) | The selected attempt met its expected outcome. Other attempts keep their own results. |
+| `session` | [Session report](schemas/session-report-v1.json) | The recorded links support the structural checks. |
+| `verify-session` | [Session report](schemas/session-report-v1.json) | The attempt sequence and result transfers meet the trusted expectations. |
 
 Use [client observations](schemas/client-v1.json) to [compare client outcomes](compare.md#compare-client-outcomes). For a [regression test](verify.md), supply a separate [test definition](schemas/expect-v1.json).
 
-Use a [private run](schemas/run-v1.json) for the last two commands. [How to preview and record a live check](live.md) explains the separate network limits.
+Use a [private run](schemas/run-v1.json) with `inspect-run` and `report-run`. [How to preview and record a live check](live.md) explains the separate network limits.
+
+For [multiple turns](sessions.md), supply a [session](schemas/session-v1.json) and select the [expectations](schemas/session-expect-v1.json) independently.
 
 Use `--json` to get one object on standard output, including [errors](schemas/error-v1.json). Human-readable errors go to standard error. Use `--help` separately. `sample` emits raw SSE bytes.
 
@@ -124,7 +128,9 @@ Use `--json` to get one object on standard output, including [errors](schemas/er
 | 2 | Invalid input, exceeded limit or execution error |
 | 3 | Inconclusive evidence |
 | 4 | Unsupported profile, version, rule or export |
-| 130 | Interrupted by the user |
+| 130 | Interrupted by the user or a recorded cancellation |
+
+For `inspect-run` the exit describes the recorded run. For `report-run` it describes the selected attempt. A readable file can yield **2** for a recorded HTTP 404, **4** for a 501 or **130** when a run was cancelled. A conflict observed before cancellation remains visible. Check the schema to distinguish an inspection or preview from a command error.
 
 A report identifies the analyzer, profile and rule set. Its schema describes the data shape. The reader also checks reference relationships, exact generated values, numeric types and required assertions. It never follows document links, opens referenced paths or loads code. Supply a local regular file or `-`, and keep inputs off network-mounted storage.
 
