@@ -156,6 +156,8 @@ async def observe(data):
     url, body, headers = data
     try:
         context = await asyncio.to_thread(server.build_tls_options)
+    except server.TLSConfigurationError as error:
+        raise InputError(f"TLS configuration error. {error} No request was sent.") from None
     except (ValueError, OSError):
         raise InputError("TLS configuration error. Check the CA bundle and client certificate settings. "
                          "No request was sent.") from None

@@ -216,6 +216,19 @@ class CaptureTests(IsolatedAsyncioTestCase):
         self.assertIn("No request was sent", reply.text)
         self.assertNotIn("private", reply.text)
 
+    async def test_capture_preserves_only_the_safe_tls_diagnostic(self):
+        for error in (server.TLSConfigurationError("Check SSL_CERT_DIR."),
+                      ValueError("private path"), PermissionError("private path")):
+            with patch.object(server, "build_tls_options", side_effect=error):
+                reply = await self.browser.post("/capture", headers=UI, json=BODY)
+            self.assertEqual(reply.status_code, 400)
+            message = reply.json()["error"]
+            self.assertIn("TLS configuration error", message)
+            self.assertIn("No request was sent", message)
+            self.assertEqual("SSL_CERT_DIR" in message, isinstance(error, server.TLSConfigurationError))
+            self.assertNotIn("private", message)
+        self.assertFalse(self.requests)
+
     async def test_failure_paths(self):
         for status, media, raw in [(307, "text/event-stream", b"private-redirect"),
                                    (403, "text/event-stream", b"private-error"),
@@ -264,6 +277,26 @@ class CaptureTests(IsolatedAsyncioTestCase):
         self.assertIsNone(detector(prefix))
         self.assertEqual(detector(prefix + b"\n: heartbeat\n\n"), len(prefix) + 1)
         self.assertIsNone(capture.StreamEnd()(b': response.completed\n\ndata: {"type":"ping"}\n\n'))
+
+    async def test_only_the_stream_start_can_have_a_byte_order_mark(self):
+        bom = b"\xef\xbb\xbf"
+        terminal = b"data: [DONE]\n\n"
+        self.assertEqual(capture.StreamEnd()(bom + terminal), len(bom + terminal))
+        rows = sample_events("collision")
+        for separator in (b"\n", b"\r", b"\r\n"):
+            raw = (bom + wire(rows[:2]) + bom + terminal + wire(rows[2:])).replace(b"\n", separator)
+            for step in (1, 7, len(raw)):
+                detector = capture.StreamEnd()
+                for start in range(0, len(raw), step):
+                    stop = detector(raw[:start + step])
+                    if stop is not None:
+                        break
+                self.assertIn(stop, [len(raw), len(raw) - 1] if separator == b"\r\n" else [len(raw)])
+                finding = capture.timeline(raw[:stop])["report"]["finding"]
+                self.assertEqual((finding["rule"], finding["at"]["event"]), ("index.collision", 4))
+            self.raw = raw
+            reply = await self.browser.post("/capture", headers=UI, json=BODY)
+            self.assertEqual(reply.json()["report"], capture.timeline(raw)["report"])
 
     async def test_trailing_heartbeat_cannot_hide_a_terminal_within_the_limit(self):
         raw = self.raw + b": heartbeat after the terminal\n\n"

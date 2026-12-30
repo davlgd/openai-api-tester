@@ -19,7 +19,9 @@ Open `http://127.0.0.1:9000`. Select **View example** for an offline demonstrati
 
 ### Capture a response you request
 
-In local mode select `POST /v1/responses`, review the destination, body and token, then select **Send and capture**. The tester sets `stream` to `true` and requests `store: false`. Check retention policies at the destination separately. The destination can be remote and may charge for the request. Use a simulator and synthetic data when possible. Leave `tools` empty or include only declarations with `type` set to `function`. Other tool types are rejected before sending. The tester never executes a function call.
+In local mode select `POST /v1/responses`, review the destination, body and token, then select **Send and capture**. Capture parses the JSON object and encodes it again with `stream` set to `true` and `store` set to `false`. This can change the formatting and round long decimals. Use ordinary **Send** when the submitted decimal digits must reach the destination unchanged.
+
+Check retention policies at the destination separately. The destination can be remote and may charge for the request. Use a simulator and synthetic data when possible. Leave `tools` empty or include only declarations with `type` set to `function`. Other tool types are rejected before sending. The tester never executes a function call.
 
 | Control | Behavior |
 | --- | --- |

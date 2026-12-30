@@ -151,6 +151,11 @@ async def get_template(template_name: str) -> HTMLResponse:
     template = env.get_template(f"partials/{template_name}.html")
     return template.render()
 
+
+class TLSConfigurationError(ValueError):
+    """A fixed diagnostic safe to show to a visitor."""
+
+
 def _require_regular_file(path: str, label: str) -> None:
     """Reject anything that is not a plain file.
 
@@ -158,21 +163,22 @@ def _require_regular_file(path: str, label: str) -> None:
     hang the request before httpx's timeout can apply to it.
     """
     candidate = Path(path)
-    if not candidate.exists():
-        raise ValueError(f"{label} not found at {path}")
-    if not candidate.is_file():
-        raise ValueError(f"{label} at {path} is not a regular file")
+    try:
+        if not candidate.exists():
+            raise TLSConfigurationError(f"{label} file not found.")
+        if not candidate.is_file():
+            raise TLSConfigurationError(f"{label} must name a regular file.")
+    except OSError:
+        raise TLSConfigurationError(f"Cannot access the file. Check {label}.") from None
 
 
-def _reject_encrypted_key() -> str:
+def _reject_encrypted_key(label: str) -> str:
     """Password callback for load_cert_chain.
 
     Raising here is what stops OpenSSL from prompting for a passphrase on
     stdin, which would hang the event loop inside an async handler.
     """
-    raise ValueError(
-        "Client key is encrypted: point CLIENT_KEY_PATH at a decrypted key file"
-    )
+    raise TLSConfigurationError(f"Client key is encrypted. Check {label}.")
 
 
 def build_tls_options() -> ssl.SSLContext:
@@ -184,7 +190,7 @@ def build_tls_options() -> ssl.SSLContext:
     it ever loads `cert`, silently dropping the client certificate when both
     are configured.
 
-    Raises ValueError with a user-facing message when a configured file is
+    Raises TLSConfigurationError with a fixed message when a configured file is
     missing, unreadable or the combination is incomplete, so a misconfiguration
     is reported instead of silently falling back to the defaults.
     """
@@ -200,10 +206,11 @@ def build_tls_options() -> ssl.SSLContext:
     client_key = os.environ.get("CLIENT_KEY_PATH")
 
     if client_key and not client_cert:
-        raise ValueError(
-            "CLIENT_KEY_PATH is set but CLIENT_CERT_PATH is not: set both, or neither"
+        raise TLSConfigurationError(
+            "CLIENT_KEY_PATH requires CLIENT_CERT_PATH."
         )
 
+    trust = "the default trust store"
     try:
         if skip_verify:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -213,11 +220,10 @@ def build_tls_options() -> ssl.SSLContext:
             if ca_bundle:
                 logger.warning("CUSTOM_CA_BUNDLE ignored because SKIP_TLS_VERIFY is set")
         elif ca_bundle:
+            trust = "CUSTOM_CA_BUNDLE"
             bundle = Path(ca_bundle)
-            if not bundle.exists():
-                raise ValueError(f"Custom CA bundle not found at {ca_bundle}")
             if not bundle.is_dir():
-                _require_regular_file(ca_bundle, "Custom CA bundle")
+                _require_regular_file(ca_bundle, trust)
             context = (
                 ssl.create_default_context(capath=ca_bundle)
                 if bundle.is_dir()
@@ -229,27 +235,32 @@ def build_tls_options() -> ssl.SSLContext:
             ssl_cert_file = os.environ.get("SSL_CERT_FILE")
             ssl_cert_dir = os.environ.get("SSL_CERT_DIR")
             if ssl_cert_file:
+                trust = "SSL_CERT_FILE"
+                _require_regular_file(ssl_cert_file, trust)
                 context = ssl.create_default_context(cafile=ssl_cert_file)
             elif ssl_cert_dir:
+                trust = "SSL_CERT_DIR"
+                # An inaccessible entry must not hide a later usable one.
+                if not any(os.path.isdir(path) for path in ssl_cert_dir.split(os.pathsep) if path):
+                    raise TLSConfigurationError("SSL_CERT_DIR must include an existing directory.")
                 context = ssl.create_default_context(capath=ssl_cert_dir)
             else:
                 context = ssl.create_default_context(cafile=certifi.where())
     except (ssl.SSLError, OSError) as ca_err:
-        raise ValueError(f"Could not load the CA certificates: {ca_err}") from ca_err
+        raise TLSConfigurationError(f"Could not load CA certificates. Check {trust}.") from ca_err
 
     if client_cert:
-        for label, path in (("Client certificate", client_cert),
-                            ("Client key", client_key)):
+        for label, path in (("CLIENT_CERT_PATH", client_cert), ("CLIENT_KEY_PATH", client_key)):
             if path:
                 _require_regular_file(path, label)
         try:
             # A lone certificate file is allowed: it may carry the key as well.
+            key_label = "CLIENT_KEY_PATH" if client_key else "CLIENT_CERT_PATH"
             context.load_cert_chain(client_cert, client_key,
-                                    password=_reject_encrypted_key)
+                                    password=lambda: _reject_encrypted_key(key_label))
         except (ssl.SSLError, OSError) as cert_err:
-            raise ValueError(
-                f"Could not load the client certificate: {cert_err}"
-            ) from cert_err
+            settings = "CLIENT_CERT_PATH and CLIENT_KEY_PATH" if client_key else "CLIENT_CERT_PATH"
+            raise TLSConfigurationError(f"Could not load the client certificate. Check {settings}.") from cert_err
 
     return context
 
@@ -326,12 +337,16 @@ async def response_panel(response: httpx.Response) -> str:
         return f'<div class="response-area">{label} · Empty response</div>'
     try:
         data = jsonutil.loads(body.data)
-    except (ValueError, RecursionError):
+    except jsonutil.InvalidField as error:
+        return format_error(label, f"Invalid JSON response. {error}")
+    except RecursionError:
+        return format_error(label, "JSON response too deeply nested to display.")
+    except ValueError:
         return format_error(label, "Invalid JSON response or number outside the supported range.")
     return await asyncio.to_thread(format_json_response, data)
 
 
-async def send_request(method, url, headers, json_body, ssl_context):
+async def send_request(method, url, headers, content, ssl_context):
     label = None
     try:
         async with asyncio.timeout(transport.REQUEST_SECONDS):
@@ -339,7 +354,7 @@ async def send_request(method, url, headers, json_body, ssl_context):
                 timeout=transport.REQUEST_SECONDS, verify=ssl_context
             ) as client:
                 async with client.stream(
-                    method, url, headers=headers, json=json_body
+                    method, url, headers=headers, content=content
                 ) as response:
                     label = http_label(response.status_code)
                     return await response_panel(response)
@@ -347,8 +362,6 @@ async def send_request(method, url, headers, json_body, ssl_context):
         logger.warning("Upstream timeout")
         return format_error(label or "Request failed", "Request deadline exceeded. "
                             "The request may have been processed. Check before retrying.")
-    except RecursionError:
-        return format_error("Cannot encode request", "Reduce the nesting depth of the JSON body.")
     except UnicodeEncodeError:
         logger.warning("Request encoding error")
         return format_error("Cannot encode request", "Use an ASCII token and valid Unicode in the body.")
@@ -407,7 +420,10 @@ async def make_api_call(request: Request) -> HTMLResponse:
         if content_type not in ("application/x-www-form-urlencoded", "multipart/form-data"):
             return format_error("Expected text fields")
         async with request.form(max_files=0) as form:
-            if any(not isinstance(value, str) for _, value in form.multi_items()):
+            fields = form.multi_items()
+            if len(form) != len(fields):
+                return format_error("Submit each form field only once")
+            if any(not isinstance(value, str) for _, value in fields):
                 return format_error("Expected text fields")
             headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
             if token := form.get("token", "").strip():
@@ -418,19 +434,35 @@ async def make_api_call(request: Request) -> HTMLResponse:
             if method not in ALLOWED_METHODS:
                 return format_error("Unsupported method")
             body = form.get("body")
+            content = None
             try:
-                json_body = jsonutil.loads(body) if method == "POST" and body else None
-            except (ValueError, RecursionError):
+                if method == "POST" and body:
+                    value = jsonutil.loads(body)
+                    if "\\u" in body:
+                        # Escapes can represent unpaired surrogates even in an ASCII form.
+                        json.dumps(value, ensure_ascii=False).encode("utf-8")
+                    # Preserve the submitted JSON, including literal null and decimal precision.
+                    content = body.encode("utf-8")
+            except jsonutil.InvalidField as error:
+                return format_error("Invalid JSON request", str(error))
+            except UnicodeEncodeError:
+                return format_error("Cannot encode request", "Use valid Unicode in the body.")
+            except RecursionError:
+                return format_error("JSON request too deeply nested", "Reduce the nesting depth of the JSON body.")
+            except ValueError:
                 return format_error("Invalid JSON request or number outside the supported range")
             url = form.get("base_url", "")
 
         async def submit():
             try:
                 ssl_context = await asyncio.to_thread(build_tls_options)
-            except ValueError as exc:
+            except TLSConfigurationError as exc:
                 logger.error("TLS configuration error")
                 return format_error("TLS configuration error", str(exc))
-            return await send_request(method, url, headers, json_body, ssl_context)
+            except (ValueError, OSError):
+                logger.error("TLS configuration error")
+                return format_error("TLS configuration error", "Check the server trust and client settings.")
+            return await send_request(method, url, headers, content, ssl_context)
 
         return await until_disconnected(request, submit)
     except HTTPException:
@@ -462,7 +494,9 @@ def format_json_response(data: object) -> str:
             f'<style>{formatter.get_style_defs()}</style>'
             f'<div class="response-area" style="white-space: pre;">{highlighted}</div>'
         )
-    except (RecursionError, ValueError):
+    except RecursionError:
+        return format_error("Could not format the response", "JSON response too deeply nested to display.")
+    except ValueError:
         return format_error("Could not format the response")
 
 

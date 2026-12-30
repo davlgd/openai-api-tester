@@ -150,11 +150,60 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("only accepts", await self.submit(headers=headers))
         self.assertIn("Unsupported", await self.submit("PATCH"))
         self.assertIn("Invalid JSON request", await self.submit(body="{"))
-        with patch.object(server.jsonutil, "loads", side_effect=RecursionError):
-            self.assertIn("Invalid JSON request", await self.submit())
         upload = await self.browser.post("/api-call", files={"body": ("blob", b"test")}, headers=UI)
         self.assertIn("Expected text fields", upload.text)
         self.assertFalse(self.calls)
+
+    async def test_json_nesting_errors_identify_the_affected_body(self):
+        with patch.object(server.jsonutil, "loads", side_effect=RecursionError(SECRET)):
+            panel = await self.submit()
+            self.assertIn("Reduce the nesting depth", panel)
+            self.assertNotIn(SECRET, panel)
+            self.assertFalse(self.calls)
+            panel = await self.submit("GET", "/v1/models")
+            self.assertIn("JSON response too deeply nested", panel)
+            self.assertNotIn(SECRET, panel)
+            self.assertEqual(len(self.calls), 1)
+        with patch.object(json.JSONEncoder, "iterencode", side_effect=RecursionError(SECRET)):
+            panel = server.format_json_response({"result": SECRET})
+            self.assertIn("JSON response too deeply nested", panel)
+            self.assertNotIn(SECRET, panel)
+
+    async def test_ambiguous_forms_and_json_never_reach_the_destination(self):
+        response = await self.browser.post(
+            "/api-call", headers=UI, data={"base_url": "https://upstream.invalid", "body": ["{}", "null"]})
+        self.assertIn("Submit each form field only once", response.text)
+        for body in ('{"store":false,"store":true}', '{"input":[{"a":1,"\\u0061":2}]}'):
+            panel = await self.submit(body=body)
+            self.assertIn("Invalid JSON request", panel)
+            self.assertIn("Duplicate JSON field", panel)
+        self.assertFalse(self.calls)
+        self.reply = lambda: httpx.Response(200, content=b'{"ok":1,"ok":2}')
+        panel = await self.submit()
+        self.assertIn("Invalid JSON response", panel)
+        self.assertIn("Duplicate JSON field", panel)
+
+    async def test_unpaired_surrogates_in_keys_are_rejected_on_both_paths(self):
+        body = '{"entry":[{"\\ud800":1}]}'
+        panel = await self.submit(body=body)
+        self.assertIn("Unpaired surrogate in JSON key", panel)
+        self.assertFalse(self.calls)
+        self.reply = lambda: httpx.Response(200, content=body.encode())
+        panel = await self.submit()
+        self.assertIn("Invalid JSON response", panel)
+        self.assertIn("Unpaired surrogate in JSON key", panel)
+        # A valid pair in a key is fine. A lone surrogate in a response
+        # value can be displayed safely as an escape.
+        self.reply = lambda: httpx.Response(200, content=b'{"\\ud83d\\ude00":"\\ud800"}')
+        panel = await self.submit()
+        self.assertNotIn("Invalid JSON response", panel)
+        self.assertIn("\\ud800", panel)
+
+    async def test_validated_json_reaches_the_wire_without_reserialization(self):
+        for body in ("", "null", "false", "[1, 2]", '{"number":0.1234567890123456789}',
+                     '{"input":"é\\ud83d\\ude00"}', '{"input":"\\\\ud800"}'):
+            self.assertIn("result", await self.submit(body=body))
+            self.assertEqual(self.calls[-1].content, body.encode())
 
     async def test_multibyte_error_has_one_truncation_marker(self):
         self.reply = lambda: httpx.Response(400, text="é"*8 + "x"*22_000)
@@ -245,7 +294,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         nested = []
         for _ in range(3000):
             nested = [nested]
-        self.assertIn("Could not format", server.format_json_response(nested))
+        panel = server.format_json_response(nested)
+        self.assertIn("Could not format", panel)
+        self.assertIn("JSON response too deeply nested", panel)
 
     async def test_large_valid_response_falls_back_to_compact_text(self):
         value = {"data": [{"embedding": [0.123456789012] * 1536} for _ in range(64)]}
@@ -377,6 +428,118 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(server.listen_options(), {"host": "0.0.0.0", "port": 9000})
         os.environ["OAT_LOCAL_PORT"] = "9001"
         self.assertEqual(server.listen_options(), {"host": "127.0.0.1", "port": 9001})
+
+    async def test_tls_failures_name_settings_without_disclosing_paths(self):
+        path = "./" + SECRET + "/unavailable.pem"
+        with self.assertLogs(level=logging.ERROR) as logs:
+            for name in ("CUSTOM_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLIENT_CERT_PATH", "CLIENT_KEY_PATH"):
+                with patch.dict(os.environ, {name: path}):
+                    if name == "CLIENT_KEY_PATH":
+                        os.environ["CLIENT_CERT_PATH"] = server.certifi.where()
+                    result = await self.submit()
+                    self.assertIn("TLS configuration error", result)
+                    self.assertIn(name, result)
+                    self.assertNotIn(SECRET, result)
+            for error in (ValueError(SECRET), OSError(SECRET)):
+                with patch.object(server, "build_tls_options", side_effect=error):
+                    result = await self.submit()
+                    self.assertIn("TLS configuration error", result)
+                    self.assertNotIn(SECRET, result)
+        self.assertNotIn(SECRET, "\n".join(logs.output))
+        self.assertFalse(self.calls)
+
+    async def test_tls_errors_keep_the_setting_when_a_file_cannot_be_read_or_loaded(self):
+        exists = Path.exists
+
+        def inaccessible(path):
+            if path.name == SECRET:
+                raise PermissionError(SECRET)
+            return exists(path)
+
+        valid = server.certifi.where()
+        with self.assertLogs(level=logging.ERROR) as logs:
+            for name in ("CLIENT_CERT_PATH", "CLIENT_KEY_PATH"):
+                with patch.dict(os.environ, {"CLIENT_CERT_PATH": valid, name: SECRET}), \
+                        patch.object(Path, "exists", inaccessible):
+                    result = await self.submit()
+                    self.assertIn(name, result)
+                    self.assertIn("TLS configuration error", result)
+                    self.assertNotIn(SECRET, result)
+            for name in ("SSL_CERT_FILE", "CUSTOM_CA_BUNDLE", "CLIENT_CERT_PATH"):
+                owner, method = ((ssl.SSLContext, "load_cert_chain") if name == "CLIENT_CERT_PATH"
+                                 else (ssl, "create_default_context"))
+                with patch.dict(os.environ, {name: valid}), \
+                        patch.object(owner, method, side_effect=ssl.SSLError(SECRET)) as load:
+                    result = await self.submit()
+                    load.assert_called_once()
+                    self.assertIn(name, result)
+                    self.assertIn("TLS configuration error", result)
+                    self.assertNotIn(SECRET, result)
+        self.assertNotIn(SECRET, "\n".join(logs.output))
+        self.assertFalse(self.calls)
+
+    async def test_encrypted_key_names_the_file_that_contains_it(self):
+        def encrypted(cert, key, *, password):
+            return password()
+
+        for separate in (False, True):
+            settings = {"CLIENT_CERT_PATH": server.certifi.where()}
+            if separate:
+                settings["CLIENT_KEY_PATH"] = server.certifi.where()
+            with patch.dict(os.environ, settings), self.assertLogs(level=logging.ERROR):
+                with patch.object(ssl.SSLContext, "load_cert_chain", side_effect=encrypted):
+                    result = await self.submit()
+                self.assertIn("Client key is encrypted", result)
+                self.assertIn("CLIENT_KEY_PATH" if separate else "CLIENT_CERT_PATH", result)
+                if not separate:
+                    self.assertNotIn("CLIENT_KEY_PATH", result)
+        self.assertFalse(self.calls)
+
+    def test_tls_directory_list_needs_at_least_one_existing_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            invalid = os.pathsep.join(["", server.certifi.where(), str(Path(folder) / "missing"), ""])
+            with patch.dict(os.environ, {"SSL_CERT_DIR": invalid}):
+                with self.assertRaisesRegex(server.TLSConfigurationError, "SSL_CERT_DIR"):
+                    server.build_tls_options()
+                os.environ["SSL_CERT_DIR"] = os.pathsep.join([str(Path(folder) / "missing"), folder])
+                with patch.object(ssl, "create_default_context") as create:
+                    server.build_tls_options()
+                    create.assert_called_once_with(capath=os.environ["SSL_CERT_DIR"])
+
+    def test_inaccessible_directory_does_not_hide_another_trust_directory(self):
+        stat = os.stat
+        with tempfile.TemporaryDirectory() as folder:
+            blocked = str(Path(folder) / SECRET)
+
+            def restricted(path, *args, **kwargs):
+                if str(path) == blocked:
+                    raise PermissionError(SECRET)
+                return stat(path, *args, **kwargs)
+
+            with patch.object(os, "stat", restricted), patch.object(ssl, "create_default_context") as create:
+                os.environ["SSL_CERT_DIR"] = blocked
+                with self.assertRaisesRegex(server.TLSConfigurationError, "SSL_CERT_DIR") as error:
+                    server.build_tls_options()
+                self.assertNotIn(SECRET, str(error.exception))
+                create.assert_not_called()
+                for entries in ([blocked, folder], [folder, blocked]):
+                    os.environ["SSL_CERT_DIR"] = os.pathsep.join(entries)
+                    server.build_tls_options()
+                    create.assert_called_once_with(capath=os.environ["SSL_CERT_DIR"])
+                    create.reset_mock()
+
+    def test_tls_files_must_be_regular_before_loading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("SSL_CERT_FILE", "CLIENT_CERT_PATH", "CLIENT_KEY_PATH"):
+                with self.subTest(setting=name), patch.dict(os.environ, {name: folder}), \
+                        patch.object(ssl, "create_default_context") as create:
+                    if name == "CLIENT_KEY_PATH":
+                        os.environ["CLIENT_CERT_PATH"] = server.certifi.where()
+                    with self.assertRaisesRegex(server.TLSConfigurationError, name + " must name a regular file"):
+                        server.build_tls_options()
+                    if name == "SSL_CERT_FILE":
+                        create.assert_not_called()
+                    create.return_value.load_cert_chain.assert_not_called()
 
     def test_tls_modes(self):
         self.assertEqual(server.build_tls_options().verify_mode, ssl.CERT_REQUIRED)
