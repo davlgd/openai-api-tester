@@ -4,6 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-30
+
+### Fixed
+
+- Report `deadline` when the timer expires and closing a live stream fails before the next clock tick. This could previously appear as a cancellation.
+- Preserve an explicit cancellation when stream cleanup runs past the deadline and fails. The command now reports `cancelled` and exits with code 130 in this case. Previously it could report `deadline` and exit with code 2.
+
+### Documentation
+
+- The TLS guide in the README now explains how to prepare client certificate files and what to check for each of three messages in the response panel.
+
+### Tests
+
+- Check that a client certificate and key that fail to load together trigger a web error naming both settings. The test verifies that the request stops before sending and that the panel and logs omit private details.
+- Load two temporary client identities and reject both crossed pairs. Also check that a combined file loads and a certificate without its key fails. This additional test runs when a local certificate generator is available.
+
+### Qualification
+
+- Target 0.9.2 with the same 45 synthetic expectations. The web tester’s TLS handling and the package dependencies are unchanged.
+
 ## [0.9.1] - 2026-12-30
 
 ### Fixed
@@ -213,7 +233,8 @@ Run the paired examples in `examples/session`. The broken session drops one resu
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/davlgd/openai-api-tester/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/davlgd/openai-api-tester/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/davlgd/openai-api-tester/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/davlgd/openai-api-tester/compare/v0.7.0...v0.8.0

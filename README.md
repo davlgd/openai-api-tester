@@ -6,10 +6,10 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.1). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.2). In a fresh virtual environment, install the downloaded wheel.
 
 ```sh
-python -m pip install ./openai_api_tester-0.9.1-py3-none-any.whl
+python -m pip install ./openai_api_tester-0.9.2-py3-none-any.whl
 openai-api-tester --version
 ```
 
@@ -131,7 +131,7 @@ The web tester verifies outgoing connections by default. You can change the trus
 | `SKIP_TLS_VERIFY` | Only `true` disables verification. The value ignores case and surrounding whitespace. An unrecognized nonempty value logs a warning and keeps verification enabled. |
 | `CUSTOM_CA_BUNDLE` | Path to a PEM file or a directory of certificate authorities with hashed links. |
 | `CLIENT_CERT_PATH` | Client certificate file. It may also contain its unencrypted key. |
-| `CLIENT_KEY_PATH` | Separate unencrypted key, used together with `CLIENT_CERT_PATH`. |
+| `CLIENT_KEY_PATH` | Separate unencrypted key, used together with `CLIENT_CERT_PATH`. Unset this variable for a combined file. |
 
 The [host list](#reaching-it-from-another-device) applies independently of these settings. For example, on a restricted instance you can set the following paths before startup.
 
@@ -148,7 +148,17 @@ When verification is enabled, the server selects the first configured source in 
 3. `SSL_CERT_DIR`
 4. The default certificate bundle distributed with the client dependencies
 
-A certificate directory needs hashed links. Prepare the directory with `openssl rehash /path/to/certs`. When the server selects `SSL_CERT_DIR`, it must be able to identify at least one directory in the path list. A missing or inaccessible entry does not prevent it from checking later entries. An unreadable certificate, a missing key or an encrypted key can prevent the request. The response panel names the affected setting without exposing server paths.
+A certificate directory needs hashed links. Prepare the directory with `openssl rehash /path/to/certs`. When the server selects `SSL_CERT_DIR`, it must be able to identify at least one directory in the path list. A missing or inaccessible entry does not prevent it from checking later entries.
+
+**Client certificate files.** Use PEM for both the certificate and the unencrypted private key. In `CLIENT_CERT_PATH`, put the client certificate first in the certificate chain, followed by any intermediate certificates in order from its issuer up the chain. The key must match the first certificate. It can be in the same file or in a separate file named by `CLIENT_KEY_PATH`.
+
+**Client certificate errors.** A configuration error stops the request before it is sent. The response panel names settings without exposing server paths. If it reports a missing or inaccessible file, check that the named setting points to a regular file the server can read.
+
+| Message in the panel | What to check |
+| --- | --- |
+| `CLIENT_KEY_PATH requires CLIENT_CERT_PATH.` | A separate key is configured but the certificate path is unset or empty. Set `CLIENT_CERT_PATH` to the matching certificate. If one file contains both the certificate and the unencrypted key, point `CLIENT_CERT_PATH` to that file and unset `CLIENT_KEY_PATH`. |
+| `Could not load the client certificate. Check CLIENT_CERT_PATH.` | Check that the server account can read the certificate file. If it contains no key, set `CLIENT_KEY_PATH` to the matching unencrypted key. For a combined file, check that it includes the matching unencrypted key and run `unset CLIENT_KEY_PATH` before starting the server. An empty value (`CLIENT_KEY_PATH=`) still makes the loader try a separate file. |
+| `Could not load the client certificate. Check CLIENT_CERT_PATH and CLIENT_KEY_PATH.` | Both paths are set. Check that the server account can read both files and that the unencrypted private key matches the certificate. |
 
 **All visitors use the instance’s TLS identity.** Anyone with access can choose the destination of an `/api-call` request. Configure a client certificate only when you control access to the instance and trust its users.
 
