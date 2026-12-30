@@ -482,7 +482,8 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
     async def test_expired_before_sending(self):
         selected = plan("models")
         run = run_record.Run(selected.names, selected.budget)
-        await live.perform(selected, None, run, {}, asyncio.get_running_loop().time())
+        deadline = asyncio.timeout_at(asyncio.get_running_loop().time())
+        await live.perform(selected, None, run, {}, deadline)
         self.assertEqual(run.stop, "deadline")
         self.assertEqual(run.attempts, [])
 
@@ -634,6 +635,48 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result["remaining"]["milliseconds"], 0)
                 self.assertEqual(result["attempts"][0]["inspection"]["events"], 1)
                 self.assertEqual(result["attempts"][0]["inspection"]["capture"]["end"], "unknown")
+
+    async def test_expired_timer_and_user_cancellation_survive_close_errors(self):
+        class Idle(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'data: {"type":"partial"}\n\n'
+                sampled_time.return_value += 0.999
+                started.set()
+                await asyncio.Event().wait()
+
+            async def aclose(self):
+                if cancel_first:
+                    # The deadline interrupts cleanup after the explicit cancellation.
+                    try:
+                        await asyncio.Event().wait()
+                    except asyncio.CancelledError:
+                        # The clock has crossed the deadline by the time cleanup fails.
+                        sampled_time.return_value += 0.002
+                raise httpx.ReadError(SECRET)
+
+        def serve(request):
+            return httpx.Response(200, stream=Idle(), headers=SSE)
+
+        selected = plan("stream", "tool", seconds=1)
+        clock = asyncio.get_running_loop().time
+        for cancel_first in (False, True):
+            with self.subTest(cancel_first=cancel_first):
+                started = asyncio.Event()
+                # The real timer fires between the last two clock readings.
+                with patch.object(live, "network_time", return_value=clock()) as sampled_time:
+                    job = asyncio.create_task(live.execute(selected, transport=httpx.MockTransport(serve)))
+                    await asyncio.wait_for(started.wait(), 2)
+                    if cancel_first:
+                        job.cancel()
+                    run = await asyncio.wait_for(job, 3)
+                expected = "cancelled" if cancel_first else "deadline"
+                self.assertEqual(job.cancelling(), int(cancel_first))
+                self.assertEqual(run.stop, expected)
+                self.assertEqual([attempt.end for attempt in run.attempts], [expected])
+                result = live_results.summarize(run_record.read_run(run.raw()))
+                self.assertEqual(result["outcome"], "cancelled" if cancel_first else "error")
+                self.assertEqual(result["attempts"][0]["inspection"]["events"], 1)
+                self.assertEqual(result["remaining"]["milliseconds"], 0)
 
     async def test_teardown_keeps_a_terminal_observation_readable(self):
         for code, cancel in product((200, 401), (True, False)):

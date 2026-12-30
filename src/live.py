@@ -94,22 +94,23 @@ def network_time():
     return asyncio.get_running_loop().time()
 
 
-def interruption(deadline):
-    if network_time() >= deadline:
+def interruption(deadline: asyncio.Timeout):
+    # A timer can fire one clock tick early. A close error can then mask its
+    # cancellation, while synchronous work can run past a timer yet to fire.
+    when = deadline.when()
+    if deadline.expired() or (when is not None and network_time() >= when):
         return "deadline"
     if asyncio.current_task().cancelling():
         return "cancelled"
     return None
 
 
-async def perform(plan, client, run, headers, deadline):
+async def perform(plan, client, run, headers, deadline: asyncio.Timeout):
     for name in plan.names:
         redirects, retries = plan.budget["redirects"], plan.budget["retries"]
         url = plan.target + path(name)
         data = payload(name, plan.model, plan.budget["tokens"])
         while True:
-            # Synchronous work can outrun the loop's timer callback. A failing
-            # cleanup can replace CancelledError even while cancellation is pending.
             stopped = interruption(deadline)
             if stopped:
                 run.stop = stopped
@@ -173,9 +174,9 @@ async def execute(plan, *, transport=None):
     for log in levels:
         log.setLevel(max(logging.WARNING, log.getEffectiveLevel()))
     started = network_time()
-    deadline = started + plan.budget["seconds"]
+    deadline = asyncio.timeout_at(started + plan.budget["seconds"])
     try:
-        async with asyncio.timeout_at(deadline):
+        async with deadline:
             async with httpx.AsyncClient(trust_env=False, follow_redirects=False, verify=True,
                                          timeout=plan.budget["seconds"], transport=transport,
                                          event_hooks={"response": [record_redirect]}) as client:
@@ -195,10 +196,12 @@ async def execute(plan, *, transport=None):
     finally:
         finished = network_time()
         run.elapsed_ms = max(0, int((finished - started) * 1000))
-        if run.stop == "complete":
-            run.stop = interruption(deadline) or "complete"
-        elif run.stop != "deadline" and asyncio.current_task().cancelling():
+        # The timeout has withdrawn its own cancellation. A remaining one
+        # came from outside, even if the deadline interrupted cleanup.
+        if asyncio.current_task().cancelling():
             run.stop = "cancelled"
+        elif run.stop == "complete":
+            run.stop = interruption(deadline) or "complete"
         # A timeout and cancellation can race during response and client teardown.
         if run.attempts and run.attempts[-1].end in ("deadline", "cancelled"):
             run.attempts[-1].end = run.stop
