@@ -87,6 +87,12 @@ def document(raw: bytes) -> dict:
     return data
 
 
+def local_name(name: str) -> bool:
+    # Both separators can form a network path on Windows.
+    normalized = name.replace("\\", "/")
+    return "://" not in name and not normalized.startswith("//")
+
+
 def read_input(name: str) -> bytes:
     """Bound even a stalled stdin pipe. Never interpret a document as a URL."""
     result = queue.SimpleQueue()
@@ -100,7 +106,7 @@ def read_input(name: str) -> bytes:
                     if len(data) > MAX_BYTES:
                         break
             else:
-                if "://" in name or name.startswith(("//", "\\\\")):
+                if not local_name(name):
                     raise InputError("Expected a local file or standard input.")
                 file = Path(name)
                 if not stat.S_ISREG(file.stat().st_mode):

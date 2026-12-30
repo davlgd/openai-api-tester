@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Shareable Markdown and optional synthetic case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "operation", "analyzer", "outcome", "markdown", "case", "reason"],
+  "properties": {
+    "schema": {"const": "oat.share/1"},
+    "operation": {"const": "report"},
+    "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "outcome": {"enum": ["pass", "fail", "inconclusive"]},
+    "markdown": {"type": "string", "minLength": 1},
+    "case": {
+      "description": "A generated example conforming to case-v1.json, or null.",
+      "type": ["object", "null"]
+    },
+    "reason": {"type": ["string", "null"], "minLength": 1}
+  },
+  "oneOf": [
+    {"properties": {"case": {"type": "null"}, "reason": {"type": "string"}}},
+    {
+      "properties": {
+        "case": {
+          "type": "object",
+          "required": ["schema", "analyzer", "profile", "ruleset", "capture", "events", "expect"],
+          "properties": {"schema": {"const": "oat.case/1"}}
+        },
+        "reason": {"type": "null"},
+        "outcome": {"const": "fail"}
+      }
+    }
+  ]
+}
