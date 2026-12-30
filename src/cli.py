@@ -10,8 +10,9 @@ import sys
 from . import cases, chat, comparison, sharing
 from .chat_samples import chat_wire, chunks
 from . import expectations, verification
+from . import live_cli, live_results
 from .diagnostics import EXIT, POINTS, PROFILE, RULES, RULESET, VERSION, analyze
-from .recording import InputError, Unsupported, document, local_name, parse, read_input
+from .recording import InputError, Unsupported, document, local_name, parse, read_input, remove_created
 from .samples import SAMPLES, sample_events, wire
 
 
@@ -69,20 +70,13 @@ def parser():
     verify.add_argument("input", help="candidate recording file or - for stdin")
     verify.add_argument("--expect", required=True, metavar="FILE", help="separate trusted test definition")
     add_output(verify)
+    live_cli.register(commands, add_output)
     return top
 
 
 def local_target(path: str):
     if path == "-" or not local_name(path):
         raise InputError("Choose a new local file.")
-
-
-def remove_created(path, created):
-    try:
-        if os.path.samestat(created, os.stat(path, follow_symlinks=False)):
-            os.unlink(path)
-    except OSError:
-        pass
 
 
 def output_file(path: str, data: bytes):
@@ -139,6 +133,8 @@ def compare_inputs(args):
 
 
 def dispatch(args):
+    if args.command in live_cli.COMMANDS:
+        return live_cli.dispatch(args, save_report)
     if args.command == "verify":
         if args.expect == "-":
             raise InputError("Select the trusted definition from a separate local file.")
@@ -185,6 +181,8 @@ def dispatch(args):
 
 
 def describe(report):
+    if report.get("operation") == "live":
+        return live_results.describe(report)
     if report.get("operation") == "verify":
         return verification.describe(report)
     if report.get("operation") == "compare":
@@ -242,6 +240,8 @@ def run(argv):
                   "message": str(error)}
     stream = sys.stdout if machine or "message" not in report else sys.stderr
     print(json.dumps(report, sort_keys=True) if machine else describe(report), file=stream, flush=True)
+    if report.get("stop") == "cancelled" or report["outcome"] == "cancelled":
+        return 130
     return EXIT[report["outcome"]]
 
 
