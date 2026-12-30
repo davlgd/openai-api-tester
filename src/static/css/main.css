@@ -309,6 +309,42 @@ input:focus, textarea:focus {
   width: auto;
 }
 
+.storage-settings {
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
+  color: #c3c6ce;
+}
+
+.storage-settings summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.storage-settings p:not(:empty) {
+  margin-top: 0.6rem;
+}
+
+#storage_status:not(:empty) {
+  margin: -0.75rem 0 1.25rem;
+  font-size: 0.875rem;
+}
+
+.secondary-button {
+  margin-top: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid #5b6270;
+  border-radius: var(--radius);
+  font: inherit;
+  cursor: pointer;
+}
+
+.secondary-button:hover,
+.secondary-button:focus-visible {
+  border-color: var(--text-primary);
+}
+
 .checkbox label {
   margin: 0;
   display: flex;

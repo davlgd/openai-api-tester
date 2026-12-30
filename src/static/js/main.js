@@ -56,6 +56,7 @@ function setTemplateReady(ready) {
 
 function setSending(active) {
   sending = active;
+  document.getElementById('clear_forms').disabled = active;
   const sendBtn = document.getElementById('send_btn');
   if (sendBtn) {
     sendBtn.querySelector('.btn-text').style.display = active ? 'none' : 'block';
@@ -88,50 +89,71 @@ function updateRequestUrl() {
   refreshSendState();
 }
 
-function saveConfigToLocalStorage() {
-  localStorage.setItem('host', document.getElementById('host').value);
-  const port = document.getElementById('port').value || '';
-  localStorage.setItem('port', port);
-  localStorage.setItem('tls', document.getElementById('tls').checked);
-  const currentEndpoint = document.querySelector('.endpoint-btn.active')?.getAttribute('data-endpoint');
-  if (currentEndpoint) {
-    const textarea = document.querySelector('textarea[name="body"]');
-    if (textarea) {
-      localStorage.setItem(`${currentEndpoint}-model`, textarea.value);
-    }
+function storageStatus(text) {
+  document.getElementById('storage_status').textContent = text;
+}
+
+function saved(action, fallback = null) {
+  try {
+    return action(window.localStorage);
+  } catch {
+    storageStatus('Browser storage is unavailable. Changes may not be saved or cleared.');
+    return fallback;
   }
 }
 
-function loadConfigFromLocalStorage() {
-  const host = localStorage.getItem('host') || DEFAULT_CONFIG.host;
-  const port = localStorage.getItem('port') !== null ? localStorage.getItem('port') : DEFAULT_CONFIG.port;
-  const tls = localStorage.getItem('tls') === 'true' || DEFAULT_CONFIG.tls;
+function saveSettings() {
+  saved(store => {
+    for (const id of ['host', 'port']) store.setItem(id, document.getElementById(id).value);
+    store.setItem('tls', document.getElementById('tls').checked);
+    storageStatus('');
+  });
+}
 
-  document.getElementById('host').value = host;
-  document.getElementById('port').value = port;
-  document.getElementById('tls').checked = tls;
+function loadSettings() {
+  const read = key => saved(store => store.getItem(key));
+  document.getElementById('host').value = read('host') || DEFAULT_CONFIG.host;
+  document.getElementById('port').value = read('port') ?? DEFAULT_CONFIG.port;
+  document.getElementById('tls').checked = read('tls') === 'true' || DEFAULT_CONFIG.tls;
+}
 
-  const currentEndpoint = document.querySelector('.endpoint-btn.active')?.getAttribute('data-endpoint');
-  if (currentEndpoint) {
-    const model = localStorage.getItem(`${currentEndpoint}-model`);
-    const textarea = document.querySelector('textarea[name="body"]');
-    if (textarea) {
-      if (model) {
-        textarea.value = model;
-      } else {
-        textarea.value = JSON.stringify(DEFAULT_BODIES[currentEndpoint] || {}, null, 2);
-      }
-    }
-  }
+function restoreBody() {
+  const area = document.querySelector('#main-form textarea[name="body"]');
+  if (!area) return;
+  const endpoint = currentEndpoint();
+  const draft = saved(store => store.getItem(endpoint + '-model'));
+  area.value = draft ?? JSON.stringify(DEFAULT_BODIES[endpoint] || {}, null, 2);
+  area.dataset.edited = 'false';
+}
+
+function clearForms() {
+  if (sending) return;
+  const cleared = saved(store => {
+    for (const key of ['host', 'port', 'tls']) store.removeItem(key);
+    for (const endpoint of Object.keys(DEFAULT_BODIES)) store.removeItem(endpoint + '-model');
+    return true;
+  });
+  if (!cleared) return;
+  document.getElementById('token').value = '';
+  document.getElementById('response_id').value = '';
+  loadSettings();
+  restoreBody();
+  updateRequestUrl();
+  storageStatus('Saved forms cleared.');
 }
 
 function bindTemplateInputs() {
-  // The template is replaced wholesale on every selection, so these nodes are
-  // always fresh and listeners cannot pile up.
   document.querySelectorAll('#main-form textarea[name="body"]').forEach(textarea => {
+    const key = currentEndpoint() + '-model';
+    textarea.addEventListener('input', () => { textarea.dataset.edited = 'true'; });
     textarea.addEventListener('blur', () => {
-      const endpoint = currentEndpoint();
-      if (endpoint) localStorage.setItem(`${endpoint}-model`, textarea.value);
+      if (textarea.dataset.edited === 'true' && textarea.isConnected) {
+        saved(store => {
+          store.setItem(key, textarea.value);
+          textarea.dataset.edited = 'false';
+          storageStatus('');
+        });
+      }
     });
   });
 
@@ -199,7 +221,7 @@ async function selectEndpoint(btn) {
   if (seq !== selectionSeq) return;
 
   if (loaded) {
-    loadConfigFromLocalStorage();
+    restoreBody();
     bindTemplateInputs();
     setTemplateReady(true);
   }
@@ -210,7 +232,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('host').value = DEFAULT_CONFIG.host;
   document.getElementById('port').value = DEFAULT_CONFIG.port;
   document.getElementById('tls').checked = DEFAULT_CONFIG.tls;
-  loadConfigFromLocalStorage();
+  loadSettings();
+  document.getElementById('clear_forms').addEventListener('click', clearForms);
 
   const idInput = document.getElementById('response_id');
   if (idInput) idInput.addEventListener('input', updateRequestUrl);
@@ -222,7 +245,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('#server-config input').forEach(input => {
     input.addEventListener('change', () => {
       updateRequestUrl();
-      saveConfigToLocalStorage();
+      if (input.id !== 'token') saveSettings();
     });
   });
 

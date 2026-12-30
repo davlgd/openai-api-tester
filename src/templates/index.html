@@ -29,11 +29,11 @@
       <h2>Server Configuration</h2>
       <form id="server-config" class="config-form">
         <div class="field">
-          <label>Host</label>
+          <label for="host">Host</label>
           <input type="text" id="host" placeholder="localhost">
         </div>
         <div class="field">
-          <label>Port (optional)</label>
+          <label for="port">Port (optional)</label>
           <input type="text" id="port" placeholder="11434">
         </div>
         <div class="field checkbox">
@@ -43,9 +43,15 @@
           </label>
         </div>
         <div class="field">
-          <label>Bearer Token</label>
+          <label for="token">Bearer Token</label>
           <input type="password" id="token" placeholder="Enter your API token if any">
         </div>
+        <details class="storage-settings">
+          <summary>Saved forms</summary>
+          <p>This browser saves server settings and edited bodies by operation, across destinations. The next minor release will ask before saving bodies. The token is never saved by the tester.</p>
+          <button type="button" class="secondary-button" id="clear_forms">Clear saved forms</button>
+        </details>
+        <p role="status" id="storage_status"></p>
       </form>
 
       <h2>Endpoints</h2>
