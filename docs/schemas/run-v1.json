@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private recorded run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","profile","ruleset","point","scenarios","limits","stop","elapsed_ms","attempts"],
+  "properties": {
+    "schema": {"const":"oat.run/1"},
+    "profile": {"const":"responses-sse/1"},
+    "ruleset": {"const":"responses/1"},
+    "point": {"const":"client-input"},
+    "scenarios": {"type":"array","items":{"$ref":"#/$defs/scenario"},"minItems":1,"maxItems":8,"uniqueItems":true},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests","bytes","tokens","seconds","redirects","retries"],
+      "properties": {
+        "requests": {"type":"integer","minimum":0,"maximum":24},
+        "bytes": {"type":"integer","minimum":0,"maximum":2097152},
+        "tokens": {"type":"integer","minimum":16,"maximum":1024},
+        "seconds": {"type":"integer","minimum":1,"maximum":120},
+        "redirects": {"type":"integer","minimum":0,"maximum":1},
+        "retries": {"type":"integer","minimum":0,"maximum":2}
+      }
+    },
+    "stop": {"enum":["complete","deadline","cancelled","request_budget","byte_budget","access_denied"]},
+    "elapsed_ms": {"type":"integer","minimum":0,"maximum":9007199254740991},
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scenario","status","media","end","body"],
+        "properties": {
+          "scenario": {"$ref":"#/$defs/scenario"},
+          "status": {"oneOf":[{"type":"null"}, {"type":"integer","minimum":100,"maximum":599}]},
+          "media": {"enum":["sse","json","other"]},
+          "end": {"$ref":"#/$defs/end"},
+          "body": {"type":"string","contentEncoding":"base64","maxLength":2796204}
+        }
+      },
+      "minItems": 0,
+      "maxItems": 24
+    }
+  },
+  "$defs": {
+    "scenario": {"enum":["models","basic","stream","tool","tool-stream","tool-result","structured","error"]},
+    "end": {
+      "enum": [
+        "complete",
+        "transport",
+        "unexpected_encoding",
+        "redirect",
+        "blocked_redirect",
+        "retry",
+        "deadline",
+        "cancelled",
+        "byte_budget"
+      ]
+    }
+  }
+}
