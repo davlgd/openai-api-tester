@@ -290,6 +290,59 @@ class VerificationTests(unittest.TestCase):
         result = verification.verify(load(EXPECTED), render(rows))
         self.assertEqual(result["checks"]["arguments"]["reason"], "wrong_arguments")
 
+    def test_explicit_failure_without_a_matching_open_boundary(self):
+        for kind in ("response.failed", "response.incomplete"):
+            fixed = convert(REQUEST, "fixed")
+            event = {"type": kind, "response": {"id": "trial"}, "sequence_number": 0}
+            for before in ([], fixed[:6], fixed):
+                result = verification.verify(load(EXPECTED), render([*before, event]))
+                self.assertEqual(result["outcome"], "fail")
+                row = result["checks"]["completed-output"]
+                self.assertEqual(row["reason"], "reported_failure")
+                self.assertEqual(row["at"]["event"], len(before) + 1)
+            event["response"]["id"] = "elsewhere"
+            self.assertEqual(outcome([*fixed, event]), "inconclusive")
+            self.assertEqual(outcome([*fixed, *fixed, event]), "inconclusive")
+
+    def test_completion_and_error_keep_the_earliest_failure(self):
+        error = {"type": "error", "message": "private"}
+        for offset, reason in ((-1, "reported_failure"), (7, "wrong_call_count")):
+            rows = convert(REQUEST, "lost")
+            rows.insert(offset, error)
+            for i, row in enumerate(rows):
+                row["sequence_number"] = i
+            result = verification.verify(load(EXPECTED), render(rows))
+            check = result["checks"]["completed-output"]
+            self.assertEqual(check["reason"], reason)
+            self.assertEqual(check["at"]["event"], 7)
+
+    def test_failed_call_before_error_and_failed_response(self):
+        rows = convert(REQUEST, "lost")[:6]
+        rows[5]["item"]["status"] = "failed"
+        rows += [{"type": "error", "sequence_number": 6, "message": "private"},
+                 {"type": "response.failed", "sequence_number": 7,
+                  "response": {"id": "trial", "status": "failed"}}]
+        result = verification.verify(load(EXPECTED), render(rows))
+        check = result["checks"]["completed-output"]
+        self.assertEqual(check["reason"], "unfinished_call")
+        self.assertEqual(check["at"]["event"], 6)
+
+    def test_correct_fragment_prefix_stops_before_the_complete_value(self):
+        rows = convert(REQUEST, "fixed")
+        rows[5]["delta"] = "1"
+        result = verification.verify(load(EXPECTED), render(rows))
+        self.assertEqual(result["checks"]["arguments"]["reason"], "wrong_fragments")
+        self.assertEqual(result["checks"]["arguments"]["at"]["event"], 8)
+
+    def test_combined_output_cannot_exceed_the_event_limit(self):
+        for character, count in (("x", 32), ("é", 16)):
+            args = '{"n":"' + character * 8184 + '"}'
+            self.assertEqual(len(args), 8192)
+            call = {"function": "echo", "arguments": args}
+            self.assertEqual(len(load({**EXPECTED, "calls": [call]})), 1)
+            with self.assertRaisesRegex(InputError, "test definition cannot fit"):
+                load({**EXPECTED, "calls": [call] * count})
+
     def test_incomplete_terminals_and_changed_references(self):
         for terminal in ("incomplete", "failed"):
             events = convert(REQUEST, "fixed")

@@ -93,17 +93,19 @@ def completion(response, calls):
     checkpoints = [response.first, *response.progress]
     if response.last:
         checkpoints.append(response.last)
+    failures = []
     for event in checkpoints:
         fields = event.value["response"]
         kind = event.value["type"]
         if kind not in states or fields.get("status") in ("failed", "incomplete", "cancelled"):
-            return check("fail", "response_not_completed", event)
+            failures.append(check("fail", "response_not_completed", event))
+            continue
         if "status" in fields and fields["status"] not in states[kind]:
             partial = True
         for key in ("error", "incomplete_details"):
             details = fields.get(key)
             if isinstance(details, dict) and details:
-                return check("fail", "reported_failure", event)
+                failures.append(check("fail", "reported_failure", event))
             if details is not None:
                 partial = True
     for slot, item in response.items.items():
@@ -113,8 +115,10 @@ def completion(response, calls):
         if item.kind == "function_call" and item.closed and slot < len(calls):
             status = call_status(item.closed.value["item"], item.closed, slot)
             if status and status["outcome"] == "fail":
-                return status
+                failures.append(status)
             partial |= bool(status)
+    if failures:
+        return min(failures, key=lambda row: row["at"]["event"])
     last = response.last
     if not last:
         return check("inconclusive", "missing_completion")
@@ -164,6 +168,22 @@ def completion(response, calls):
     return check("pass", "completed_output_matches", last)
 
 
+def explicit_failure(analysis):
+    """Distinguish a stream error from a failure belonging to a different attempt."""
+    responses = analysis.responses
+    for event in analysis.recording.events:
+        kind = event.value.get("type")
+        if kind == "error":
+            return event
+        if kind not in ("response.failed", "response.incomplete"):
+            continue
+        response = event.value.get("response")
+        if not responses or (len(responses) == 1 and isinstance(response, dict)
+                             and response.get("id") == responses[0].name):
+            return event
+    return None
+
+
 def verify(calls, raw: bytes) -> dict:
     analysis = analyze(parse([raw]))
     report = analysis.report
@@ -180,9 +200,7 @@ def verify(calls, raw: bytes) -> dict:
             results[name] = check("inconclusive", "unknown_correspondence")
         else:
             results[name] = run(analysis.responses[0], calls)
-    # A stream-level failure can arrive before creation or after a terminal.
-    # It does not need an inferred link to one particular response.
-    error = next((e for e in analysis.recording.events if e.value.get("type") == "error"), None)
+    error = explicit_failure(analysis)
     if error:
         previous = results["completed-output"]
         if previous["outcome"] != "fail" or error.number < previous["at"]["event"]:

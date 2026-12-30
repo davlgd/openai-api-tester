@@ -1,9 +1,10 @@
 """A trusted harness fixes the scope of the test before any candidate is read."""
 
 from dataclasses import dataclass
+import json
 
 from .diagnostics import PROFILE, RULESET
-from .recording import InputError, Unsupported, document
+from .recording import MAX_EVENT, InputError, Unsupported, document
 
 SCHEMA = "oat.expect/1"
 CHECKS = ("structure", "mapping", "arguments", "completed-output")
@@ -43,4 +44,13 @@ def load(raw: bytes) -> tuple[ExpectedCall, ...]:
             raise InputError("Invalid expected argument string.")
         document(args.encode("utf-8"))
         expected.append(ExpectedCall(name, args))
+    # The entire output array must fit a single dispatched event. Single-byte
+    # identities and compact UTF-8 give a lower bound, even with embedded quotes.
+    output = [{"id": "i", "call_id": "c", "type": "function_call",
+               "name": item.function, "arguments": item.arguments} for item in expected]
+    completed = {"type": "response.completed",
+                 "response": {"id": "r", "status": "completed", "output": output}}
+    minimum = json.dumps(completed, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if len(minimum) + len(b"data:\n\n") > MAX_EVENT:
+        raise InputError("The test definition cannot fit a completed output in one event.")
     return tuple(expected)
