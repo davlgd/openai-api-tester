@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline exchange comparison",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "operation",
+    "analyzer",
+    "outcome",
+    "left",
+    "right",
+    "context",
+    "wire",
+    "first_difference",
+    "clients",
+    "attribution"
+  ],
+  "properties": {
+    "schema": {"const": "oat.comparison/1"},
+    "operation": {"const": "compare"},
+    "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "outcome": {"enum": ["pass", "fail", "inconclusive"]},
+    "left": {"$ref": "#/$defs/summary"},
+    "right": {"$ref": "#/$defs/summary"},
+    "context": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "wire": {"enum": ["different", "equal", "inconclusive"]},
+    "first_difference": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "left", "right"],
+          "properties": {
+            "kind": {"type": "string", "minLength": 1},
+            "earlier": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["left", "right"],
+              "properties": {"left": {"$ref": "#/$defs/position"}, "right": {"$ref": "#/$defs/position"}}
+            },
+            "left": {"$ref": "#/$defs/position"},
+            "right": {"$ref": "#/$defs/position"}
+          }
+        }
+      ]
+    },
+    "clients": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right", "compared", "changed", "unobserved", "status"],
+      "properties": {
+        "left": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/observation"}]},
+        "right": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/observation"}]},
+        "compared": {"type": "array", "items": {"enum": ["items", "calls", "events", "outcome"]}, "uniqueItems": true},
+        "changed": {"type": "array", "items": {"enum": ["items", "calls", "events", "outcome"]}, "uniqueItems": true},
+        "unobserved": {"type": "array", "items": {"enum": ["items", "calls", "events", "outcome"]}, "uniqueItems": true},
+        "status": {
+          "enum": [
+            "different",
+            "equal",
+            "partial",
+            "unobserved",
+            "incomparable_methods",
+            "unknown_boundaries",
+            "missing_record",
+            "different_or_unlinked_input"
+          ]
+        }
+      }
+    },
+    "attribution": {"const": "unknown"}
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "ruleset", "capture", "outcome", "events", "gaps"],
+      "properties": {
+        "profile": {"enum": ["responses-sse/1", "chat-sse/1"]},
+        "ruleset": {"enum": ["responses/1", "chat/1"]},
+        "capture": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["point", "start", "end"],
+          "properties": {
+            "point": {"enum": ["unknown", "client-input", "server-output", "gateway-input", "gateway-output"]},
+            "start": {"enum": ["unknown", "observed"]},
+            "end": {"enum": ["unknown", "observed"]}
+          }
+        },
+        "outcome": {"enum": ["pass", "fail", "inconclusive"]},
+        "events": {"type": "integer", "minimum": 0},
+        "gaps": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      },
+      "oneOf": [
+        {"properties": {"profile": {"const": "responses-sse/1"}, "ruleset": {"const": "responses/1"}}},
+        {"properties": {"profile": {"const": "chat-sse/1"}, "ruleset": {"const": "chat/1"}}}
+      ]
+    },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "start", "end"],
+      "properties": {
+        "event": {"type": "integer", "minimum": 1},
+        "start": {"type": "integer", "minimum": 0},
+        "end": {"type": "integer", "minimum": 0}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "version", "outcome", "observed", "linked"],
+      "properties": {
+        "method": {"enum": ["raw-events", "final-object", "unknown"]},
+        "version": {"type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){1,3}$"},
+        "outcome": {"enum": ["accepted", "rejected", "partial", "unknown"]},
+        "observed": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 1000000}},
+        "linked": {"type": "boolean"}
+      },
+      "oneOf": [
+        {
+          "properties": {"method": {"const": "raw-events"}, "observed": {"propertyNames": {"enum": ["events"]}}}
+        },
+        {
+          "properties": {
+            "method": {"const": "final-object"},
+            "observed": {"propertyNames": {"enum": ["items", "calls"]}}
+          }
+        },
+        {"properties": {"method": {"const": "unknown"}, "observed": {"maxProperties": 0}}}
+      ]
+    }
+  }
+}

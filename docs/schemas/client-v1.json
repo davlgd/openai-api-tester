@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Observed client outcome",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "method", "version", "outcome", "observed", "input_sha256"],
+  "properties": {
+    "schema": {"const": "oat.client/1"},
+    "method": {"enum": ["raw-events", "final-object", "unknown"]},
+    "version": {"type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){1,3}$"},
+    "outcome": {"enum": ["accepted", "rejected", "partial", "unknown"]},
+    "observed": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 1000000}},
+    "input_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "oneOf": [
+    {
+      "properties": {"method": {"const": "raw-events"}, "observed": {"propertyNames": {"enum": ["events"]}}}
+    },
+    {
+      "properties": {"method": {"const": "final-object"}, "observed": {"propertyNames": {"enum": ["items", "calls"]}}}
+    },
+    {"properties": {"method": {"const": "unknown"}, "observed": {"maxProperties": 0}}}
+  ]
+}

@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 import sys
 
-from . import cases, sharing
+from . import cases, chat, comparison, sharing
+from .chat_samples import chat_wire, chunks
 from .diagnostics import EXIT, POINTS, PROFILE, RULES, RULESET, VERSION, analyze
 from .recording import InputError, Unsupported, document, local_name, parse, read_input
 from .samples import SAMPLES, sample_events, wire
@@ -36,6 +37,7 @@ def parser():
     add_output(inspect)
     rules = commands.add_parser("rules", help="list checks or describe one by ID", allow_abbrev=False)
     rules.add_argument("rule", nargs="?")
+    rules.add_argument("--profile", default=PROFILE, help="protocol profile")
     add_output(rules)
     replay = commands.add_parser("replay", help="reproduce a synthetic finding offline", allow_abbrev=False)
     replay.add_argument("input", help="case file or - for stdin")
@@ -50,7 +52,17 @@ def parser():
     web.add_argument("--local", action="store_true", required=True, help="listen on loopback only")
     web.add_argument("--port", type=int, default=9000)
     sample = commands.add_parser("sample", help="print a synthetic SSE recording", allow_abbrev=False)
-    sample.add_argument("name", choices=SAMPLES)
+    sample.add_argument("name", choices=(*SAMPLES, "chat"))
+    compare = commands.add_parser("compare", help="compare two recorded exchanges offline", allow_abbrev=False)
+    compare.add_argument("left")
+    compare.add_argument("right")
+    compare.add_argument("--profile", default=PROFILE, help="profile used for both streams by default")
+    compare.add_argument("--right-profile", help="override the second stream's profile")
+    for side in ("left", "right"):
+        compare.add_argument("--" + side + "-at", choices=POINTS, default="unknown")
+        compare.add_argument("--" + side + "-request", metavar="JSON", help="optional request body")
+        compare.add_argument("--" + side + "-client", metavar="JSON", help="optional client observation")
+    add_output(compare)
     return top
 
 
@@ -107,25 +119,45 @@ def save_report(directory, result):
         raise
 
 
+def compare_inputs(args):
+    right_profile = args.right_profile if args.right_profile is not None else args.profile
+    if not all(p in (PROFILE, chat.PROFILE) for p in (args.profile, right_profile)):
+        raise Unsupported("Unsupported comparison profile.")
+    paths = (args.left_request, args.right_request, args.left_client, args.right_client)
+    if (args.left, args.right, *paths).count("-") > 1:
+        raise InputError("Only one input can come from standard input.")
+    left = comparison.inspect(read_input(args.left), args.profile, args.left_at)
+    right = comparison.inspect(read_input(args.right), right_profile, args.right_at)
+    inputs = tuple(document(read_input(f)) if f is not None else None for f in paths)
+    return comparison.compare(left, right, requests=inputs[:2], clients=inputs[2:])
+
+
 def dispatch(args):
+    if args.command == "compare":
+        return compare_inputs(args)
     if args.command == "report":
         result = sharing.preview(analyze(parse([read_input(args.input)]), args.at))
         if args.save is not None:
             save_report(args.save, result)
         return result
     if args.command == "rules":
-        if args.rule is not None and args.rule not in RULES:
+        if args.profile not in (PROFILE, chat.PROFILE):
+            raise Unsupported("Unknown protocol profile.")
+        catalog, ruleset = (RULES, RULESET) if args.profile == PROFILE else (chat.RULES, chat.RULESET)
+        if args.rule is not None and args.rule not in catalog:
             raise Unsupported("Unknown diagnostic rule.")
         return {"schema": "oat.rules/1", "operation": "rules", "outcome": "pass",
-                "profile": PROFILE, "analyzer": VERSION, "ruleset": RULESET,
-                "rules": {key: asdict(value) for key, value in RULES.items()
+                "profile": args.profile, "analyzer": VERSION, "ruleset": ruleset,
+                "rules": {key: asdict(value) for key, value in catalog.items()
                           if args.rule is None or key == args.rule}}
     if args.command == "replay":
         return cases.replay(document(read_input(args.input)))
     if args.command == "inspect":
-        if args.profile != PROFILE:
+        if args.profile not in (PROFILE, chat.PROFILE):
             raise Unsupported("Unknown protocol profile.")
-        result = analyze(parse([read_input(args.input)]), args.at, args.profile)
+        if args.case_out is not None and args.profile != PROFILE:
+            raise Unsupported("Synthetic collision cases require responses-sse/1.")
+        result = comparison.inspect(read_input(args.input), args.profile, args.at).analysis
         if args.case_out is not None:
             data = cases.export_case(result)
             output_file(args.case_out, (json.dumps(data, indent=2) + "\n").encode())
@@ -134,14 +166,19 @@ def dispatch(args):
 
 
 def describe(report):
+    if report.get("operation") == "compare":
+        return comparison.describe(report)
     if report.get("operation") == "report":
         return sharing.render(report)
     if "rules" in report:
-        return "\n\n".join(f"{key}\n{value['expected']}\nLimit: {value['limit']}\nNext check: {value['next_check']}"
-                            for key, value in report["rules"].items())
+        heading = f"{report['profile']} | {report['ruleset']}"
+        entries = [f"{key}\n{value['expected']}\nLimit: {value['limit']}\nNext check: {value['next_check']}"
+                   for key, value in report["rules"].items()]
+        return "\n\n".join([heading, *entries])
     if "message" in report:
         return report["message"]
-    lines = [f"{report['operation']} | {report['outcome']} | {report['events']} events"]
+    lines = [f"{report['operation']} | {report['outcome']} | {report['events']} events",
+             f"{report['profile']} | {report['ruleset']}"]
     finding = report["finding"]
     if finding:
         start, end = finding["previous"], finding["at"]
@@ -172,7 +209,8 @@ def run(argv):
             start_local(args.port)
             return 0
         if args.command == "sample":
-            sys.stdout.buffer.write(wire(sample_events(args.name)))
+            raw = chat_wire(chunks()) if args.name == 'chat' else wire(sample_events(args.name))
+            sys.stdout.buffer.write(raw)
             sys.stdout.buffer.flush()
             return 0
         machine = args.json
