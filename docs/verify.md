@@ -61,10 +61,13 @@ The 64-call limit and 8,192-character limit per argument are independent ceiling
 
 ### Evidence that matters
 
-- **Opening.** A supplied response state must be queued or in progress. Its initial output, if present, must be empty. A supplied call status must indicate work in progress on opening and completion on closing.
+- **Opening.** A supplied response state must be queued or in progress. An output field on a creation, queued or progress event must be an empty array for this check to pass. A supplied call status must indicate work in progress on opening and completion on closing.
 - **Arguments.** Each expected string must contain a bounded JSON object. The comparison uses the exact string, including whitespace and key order.
-- **Failure.** An explicit failure state, error object or nonempty incomplete response details contradict success, including in an earlier progress event. A stream-level `error` event can occur outside a response. A failed or incomplete terminal also counts outside an open response if no attempt is visible or its ID matches the sole observed response. A terminal with a different ID leaves the link unknown. Null error and incomplete fields are allowed.
+- **Failure.** A failed state or a nonempty `error` or `incomplete_details` object contradicts success. This includes earlier response states and individual calls at opening, closing and final output. Null fields are allowed. An empty object or a value of an unknown type leaves the evidence incomplete.
+- **Attribution.** A stream-level `error` event can occur outside a response. A failed or incomplete terminal also counts outside an open response if no attempt is visible or its ID matches the sole observed response. A terminal with a different ID leaves the link unknown. Mapping failures point to the earliest event proving a mismatch, even if a different call fills in a missing field later.
 - **Completion.** A missing final status prevents a pass but cannot hide a missing call or altered value in the final array. Unknown status values leave a gap. A missing optional call status is allowed.
+- **Late evidence.** A missing item type at opening prevents a pass. A failed status or explicit error at the expected index already contradicts a successful call, even if the recording ends there. A matching close or final output item can establish the type. A different item type fails the mapping check.
+- **Call fields.** The inspection links the events containing conflicting values. The verifier can interpret a name, call ID or argument string on an item once the function type is known. Argument events identify their own channel and can prove a mismatch sooner. For an untyped opening, a fragment can contradict the expected prefix only when the initial arguments are explicitly empty and no earlier gap affects the sequence.
 
 ## Use in CI
 

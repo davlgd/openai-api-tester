@@ -51,7 +51,19 @@ class SharingTests(unittest.TestCase):
         preview = sharing.preview(analysis)
         self.assertIn("first finding", preview["reason"])
         count = analysis.report["additional_conflicts"]
-        self.assertIn(f"Other conflicts after this finding · {count}", preview["markdown"])
+        self.assertIn(f"Other conflicts · {count}", preview["markdown"])
+
+    def test_two_conflicts_can_share_the_last_event(self):
+        events = sample_events("control")
+        final = events[-1]["response"]
+        final["output"] = [{**item, "arguments": "{}"} for item in final["output"]]
+        analysis = analyze_events(events)
+        report = analysis.report
+        self.assertEqual(report["finding"]["rule"], "output.final")
+        self.assertEqual(report["finding"]["at"]["event"], len(events))
+        self.assertEqual(report["additional_conflicts"], 1)
+        self.assertIn("Other conflicts: 1", cli.describe(report))
+        self.assertIn("Other conflicts · 1", sharing.preview(analysis)["markdown"])
 
     def test_summary_when_call_relationship_would_change(self):
         for key, value in [("call_id", "call_A"), ("name", SECRET), ("name", None),
