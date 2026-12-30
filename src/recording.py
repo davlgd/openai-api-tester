@@ -27,17 +27,6 @@ class Unsupported(InputError):
     """The requested format, rule or capability is unavailable."""
 
 
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if re.search(r"[\ud800-\udfff]", key):
-            raise InputError("Unpaired surrogate in JSON key.")
-        if key in result:
-            raise InputError("Duplicate JSON field.")
-        result[key] = value
-    return result
-
-
 def decode(raw: bytes | str):
     try:
         if isinstance(raw, bytes):
@@ -61,7 +50,9 @@ def decode(raw: bytes | str):
                     separators += 1
                     if separators > MAX_NODES:
                         raise InputError("JSON node limit exceeded.")
-        return jsonutil.loads(raw, object_pairs_hook=_unique)
+        return jsonutil.loads(raw)
+    except jsonutil.InvalidField as error:
+        raise InputError(str(error)) from None
     except (ValueError, RecursionError):
         raise InputError("Malformed JSON, UTF-8 or number.") from None
 
@@ -159,7 +150,7 @@ class Recording:
     tail: dict | None
 
 
-def parse(chunks) -> Recording:
+def parse(chunks, *, stream_start=True) -> Recording:
     """Collect bounded bytes before decoding. Never dispatch an EOF fragment."""
     deadline = time.monotonic() + SECONDS
     buf = bytearray()
@@ -174,7 +165,7 @@ def parse(chunks) -> Recording:
             raise InputError("Input byte limit exceeded.")
         buf.extend(chunk)
     events = []
-    pos = 3 if buf.startswith(b"\xef\xbb\xbf") else 0
+    pos = 3 if stream_start and buf.startswith(b"\xef\xbb\xbf") else 0
     start = pos
     data = []
     event_type = ""
