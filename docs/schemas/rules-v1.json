@@ -7,13 +7,24 @@
   "properties": {
     "schema": {"const": "oat.rules/1"},
     "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
-    "profile": {"const": "responses-sse/1"},
-    "ruleset": {"const": "responses/1"},
+    "profile": {"enum": ["responses-sse/1", "chat-sse/1"]},
+    "ruleset": {"enum": ["responses/1", "chat/1"]},
     "operation": {"const": "rules"},
     "outcome": {"const": "pass"},
     "rules": {
       "type": "object",
-      "propertyNames": {"enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]},
+      "propertyNames": {
+        "enum": [
+          "index.collision",
+          "item.reference",
+          "item.lifecycle",
+          "arguments.value",
+          "output.final",
+          "chat.reference",
+          "chat.finish",
+          "chat.boundary"
+        ]
+      },
       "minProperties": 1,
       "additionalProperties": {
         "type": "object",
@@ -28,5 +39,25 @@
         }
       }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "profile": {"const": "responses-sse/1"},
+        "ruleset": {"const": "responses/1"},
+        "rules": {
+          "propertyNames": {
+            "enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "profile": {"const": "chat-sse/1"},
+        "ruleset": {"const": "chat/1"},
+        "rules": {"propertyNames": {"enum": ["chat.reference", "chat.finish", "chat.boundary"]}}
+      }
+    }
+  ]
 }

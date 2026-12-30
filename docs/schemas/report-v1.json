@@ -22,8 +22,8 @@
   "properties": {
     "schema": {"const": "oat.report/1"},
     "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
-    "profile": {"const": "responses-sse/1"},
-    "ruleset": {"const": "responses/1"},
+    "profile": {"enum": ["responses-sse/1", "chat-sse/1"]},
+    "ruleset": {"enum": ["responses/1", "chat/1"]},
     "operation": {"enum": ["inspect", "replay"]},
     "outcome": {"enum": ["pass", "fail", "inconclusive"]},
     "capture": {
@@ -54,7 +54,18 @@
     "gaps": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "unevaluated": {
       "type": "array",
-      "items": {"enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]},
+      "items": {
+        "enum": [
+          "index.collision",
+          "item.reference",
+          "item.lifecycle",
+          "arguments.value",
+          "output.final",
+          "chat.reference",
+          "chat.finish",
+          "chat.boundary"
+        ]
+      },
       "uniqueItems": true
     }
   },
@@ -86,7 +97,16 @@
       ],
       "properties": {
         "rule": {
-          "enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]
+          "enum": [
+            "index.collision",
+            "item.reference",
+            "item.lifecycle",
+            "arguments.value",
+            "output.final",
+            "chat.reference",
+            "chat.finish",
+            "chat.boundary"
+          ]
         },
         "category": {"const": "profile"},
         "severity": {"const": "error"},
@@ -99,5 +119,33 @@
         "next_check": {"type": "string", "minLength": 1}
       }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "profile": {"const": "responses-sse/1"},
+        "ruleset": {"const": "responses/1"},
+        "finding": {
+          "properties": {
+            "rule": {
+              "enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]
+            }
+          }
+        },
+        "unevaluated": {
+          "items": {
+            "enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "profile": {"const": "chat-sse/1"},
+        "ruleset": {"const": "chat/1"},
+        "finding": {"properties": {"rule": {"enum": ["chat.reference", "chat.finish", "chat.boundary"]}}},
+        "unevaluated": {"items": {"enum": ["chat.reference", "chat.finish", "chat.boundary"]}}
+      }
+    }
+  ]
 }

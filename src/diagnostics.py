@@ -96,6 +96,8 @@ class Item:
     argument_source: Event | None = None
     fragments_known: bool = True
     identity: dict[str, tuple[str, Event]] = field(default_factory=dict)
+    outputs: dict[int, tuple[str, Event]] = field(default_factory=dict)
+    outputs_known: bool = True
 
 
 @dataclass
@@ -299,6 +301,8 @@ class Analyzer:
                     name in current.early_names or slot in current.early_slots
                 )
                 self.check_identity(item, obj, event)
+                if obj["type"] not in ("function_call", "message", "reasoning"):
+                    self.gap("unknown_item_kind")
                 if obj["type"] == "function_call":
                     if obj.get("arguments") not in (None, ""):
                         current.items[slot].fragments_known = False
@@ -317,12 +321,18 @@ class Analyzer:
             self.conflict("item.lifecycle", item.closed, event)
         elif kind == "response.output_item.done":
             self.check_identity(item, obj, event)
+            if item.kind == "message":
+                self.message_parts(item, obj, event)
             if item.kind == "function_call":
                 if not item.arguments_done or not item.first_delta:
                     self.gap("incomplete_arguments", "arguments.value")
                 self.check_arguments(item, event, obj.get("arguments"))
             item.closed = event
         elif kind in AUXILIARY:
+            if item.kind == "message":
+                part = data.get("part")
+                output = part.get("type") if isinstance(part, dict) else kind.split(".")[1]
+                self.message_part(item, data.get("content_index"), output, event)
             if item.kind == "function_call":
                 self.conflict("item.reference", item.opening, event)
         else:
@@ -342,6 +352,30 @@ class Analyzer:
                     self.check_identity(item, data, event, fields=("name",))
                 self.check_arguments(item, event, data.get("arguments"))
                 item.arguments_done = event
+
+    def message_part(self, item, slot, kind, event):
+        if not index(slot) or kind not in ("output_text", "refusal"):
+            item.outputs_known = False
+            self.gap("unknown_message_part", "output.final")
+        elif item.closed and slot not in item.outputs:
+            item.outputs_known = False
+            self.gap("uncertain_message_part", "output.final")
+        elif item.outputs.setdefault(slot, (kind, event))[0] != kind:
+            item.outputs_known = False
+            self.gap("uncertain_message_part", "output.final")
+
+    def message_parts(self, item, obj, event):
+        parts = obj.get("content")
+        if not isinstance(parts, list):
+            item.outputs_known = False
+            self.gap("missing_message_content", "output.final")
+            return
+        if any(slot >= len(parts) for slot in item.outputs):
+            item.outputs_known = False
+            self.gap("uncertain_message_part", "output.final")
+        for slot, part in enumerate(parts):
+            kind = part.get("type") if isinstance(part, dict) else None
+            self.message_part(item, slot, kind, event)
 
     def check_identity(self, item, value, event, rule="item.reference", fields=None):
         """Keep the first evidence for each field. Absence alone is not a change."""
@@ -389,6 +423,8 @@ class Analyzer:
                 self.gap("missing_final_item", "output.final")
                 continue
             self.check_identity(item, output[slot], event, "output.final")
+            if item.kind == "message":
+                self.message_parts(item, output[slot], event)
             if item.kind == "function_call":
                 final_value = output[slot].get("arguments")
                 if item.arguments is None or not isinstance(final_value, str):
@@ -432,6 +468,8 @@ def analyze(recording: Recording, point="unknown", profile=PROFILE) -> Analysis:
     for event in recording.events:
         if time.monotonic() > deadline:
             raise InputError("Analysis deadline exceeded.")
+        if event.value.get("object") == "chat.completion.chunk":
+            raise Unsupported("For Chat chunks, use inspect or compare with --profile chat-sse/1.")
         analyzer.consume(event)
         # Only link fragments while the analyzer can still identify a response.
         if analyzer.current is not None:
