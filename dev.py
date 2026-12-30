@@ -1,7 +1,9 @@
-import uvicorn
-from pathlib import Path
+import os
 
-ROOT_DIR = Path(__file__).parent
+import uvicorn
+
+from src.server import listen_options
 
 if __name__ == "__main__":
-    uvicorn.run("src.server:app", host="0.0.0.0", port=9000, reload=True)
+    uvicorn.run("src.server:app", **listen_options(),
+                reload=not os.environ.get("OAT_LOCAL_PORT"), access_log=False)

@@ -9,6 +9,7 @@ import ssl
 
 import certifi
 
+from http import HTTPStatus
 from pathlib import Path
 from importlib import resources
 from urllib.parse import urlparse
@@ -23,7 +24,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-logging.basicConfig(level=logging.INFO)
+from . import jsonutil, transport
+
+# The default transport info line includes private paths and query strings.
+for name in ("httpx", "httpcore", "python_multipart", "multipart"):
+    logging.getLogger(name).setLevel(logging.WARNING)
+
 logger = logging.getLogger(__name__)
 
 app = FastAPI(openapi_url="")
@@ -41,8 +47,7 @@ ALLOWED_HOSTS = [
 ] or DEFAULT_ALLOWED_HOSTS.split(",")
 
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
-logger.info(f"Serving requests for hosts: {', '.join(ALLOWED_HOSTS)}")
-ERROR_BODY_LIMIT = 20000
+ERROR_BODY_LIMIT = transport.ERROR_LIMIT
 
 class RevalidatingStaticFiles(StaticFiles):
     """Serve static files with a mandatory revalidation.
@@ -70,8 +75,8 @@ def compute_asset_version(path) -> str:
         root = Path(str(path))
         for asset in sorted(root.glob("**/*.js")) + sorted(root.glob("**/*.css")):
             digest.update(asset.read_bytes())
-    except OSError as err:  # pragma: no cover - packaged layouts without a real path
-        logger.warning(f"Could not hash static assets, falling back: {err}")
+    except OSError:
+        logger.warning("Static version unavailable")
         return "dev"
     return digest.hexdigest()[:12]
 
@@ -113,18 +118,18 @@ try:
         autoescape=select_autoescape(["html"])
     )
     ASSET_VERSION = compute_asset_version(static_path)
-except Exception as e:
-    logger.error(f"Error initializing paths: {str(e)}")
+except Exception:
+    logger.error("Could not initialize web assets")
     raise
 
-def format_error(message: str, detail: str = "") -> str:
+def format_error(message: str, detail: str = "", *, truncated: bool = False) -> str:
     """Render an error panel. Everything interpolated here can come from the
     remote server, so it is escaped and shown as text, never as markup."""
     block = f'<div class="error-title">{html.escape(message)}</div>'
-    if detail and detail.strip():
+    if truncated or detail.strip():
         # Shown exactly as the server sent it: only truncated, never trimmed.
         body = detail
-        if len(body) > ERROR_BODY_LIMIT:
+        if truncated or len(body) > ERROR_BODY_LIMIT:
             body = body[:ERROR_BODY_LIMIT] + "\n\u2026 (truncated)"
         # The text sits in a <code> child: a newline straight after a <pre>
         # start tag is swallowed by the HTML parser, which would drop the
@@ -140,6 +145,8 @@ async def home(request: Request) -> HTMLResponse:
 
 @app.get("/template/{template_name}", response_class=HTMLResponse)
 async def get_template(template_name: str) -> HTMLResponse:
+    if template_name not in {"post-request", "get-request", "id-request"}:
+        return HTMLResponse("Unknown form", status_code=404)
     template = env.get_template(f"partials/{template_name}.html")
     return template.render()
 
@@ -184,7 +191,7 @@ def build_tls_options() -> ssl.SSLContext:
     skip_verify = raw_skip.lower() == "true"
     if raw_skip and raw_skip.lower() not in ("true", "false"):
         logger.warning(
-            f"SKIP_TLS_VERIFY={raw_skip!r} is not a boolean: read as false, "
+            "SKIP_TLS_VERIFY is not a boolean and was read as false. "
             "certificate verification stays on"
         )
     ca_bundle = os.environ.get("CUSTOM_CA_BUNDLE")
@@ -215,7 +222,6 @@ def build_tls_options() -> ssl.SSLContext:
                 if bundle.is_dir()
                 else ssl.create_default_context(cafile=ca_bundle)
             )
-            logger.info(f"Using custom CA bundle: {ca_bundle}")
         else:
             # Mirror httpx's own default chain. Building the context ourselves
             # must not quietly drop the two standard OpenSSL variables.
@@ -243,7 +249,6 @@ def build_tls_options() -> ssl.SSLContext:
             raise ValueError(
                 f"Could not load the client certificate: {cert_err}"
             ) from cert_err
-        logger.info(f"Using client certificate: {client_cert}")
 
     return context
 
@@ -268,85 +273,197 @@ def is_from_tester_ui(request: Request) -> bool:
         # Compared on host alone: behind a TLS-terminating proxy the browser
         # sends an https origin while the app itself sees http, and comparing
         # schemes would reject every legitimate request.
-        if not host or urlparse(origin).netloc != host:
+        try:
+            sender = urlparse(origin)
+        except ValueError:
+            return False
+        if not host or sender.scheme not in ("http", "https") or sender.netloc != host:
             return False
 
     fetch_site = request.headers.get("Sec-Fetch-Site")
     return fetch_site is None or fetch_site == "same-origin"
 
 
+def http_label(status: int) -> str:
+    try:
+        return f"HTTP {status} {HTTPStatus(status).phrase}"
+    except ValueError:
+        return f"HTTP {status}"
+
+
+async def response_panel(response: httpx.Response) -> str:
+    status = response.status_code
+    label = http_label(status)
+    media = transport.media_type(response)
+    if not response.is_success:
+        logger.warning("Upstream HTTP failure status=%d", status)
+    if status in (204, 205):
+        return f'<div class="response-area">{label} · Empty response</div>'
+    if media == "text/event-stream":
+        return format_error(label, "Event stream received. This panel only displays complete responses.")
+    unexpected = response.is_success and media and not (
+        media == "application/json" or media.endswith("+json")
+    )
+    limit = transport.RESPONSE_LIMIT if response.is_success else transport.ERROR_LIMIT
+    try:
+        # A single decoded byte distinguishes a non-JSON body from an empty one.
+        body = await transport.read_body(response, 0 if unexpected else limit)
+    except transport.EncodingError:
+        return format_error(label, "Unsupported or invalid content encoding.")
+    if not response.is_success:
+        try:
+            text = body.data.decode(response.charset_encoding or "utf-8", errors="replace")
+            text.encode("utf-8")  # Reject lone surrogates from nonstandard codecs.
+        except (LookupError, ValueError, TypeError):
+            text = body.data.decode("utf-8", errors="replace")
+        return format_error(label, text, truncated=body.truncated)
+    if unexpected and body.truncated:
+        return format_error(label, f"Unexpected content type {media[:128]}. Expected JSON.")
+    if body.truncated:
+        return format_error(label, "Response truncated. The size limit is 2 MiB.")
+    if not body.data:
+        return f'<div class="response-area">{label} · Empty response</div>'
+    try:
+        data = jsonutil.loads(body.data)
+    except (ValueError, RecursionError):
+        return format_error(label, "Invalid JSON response or number outside the supported range.")
+    return await asyncio.to_thread(format_json_response, data)
+
+
+async def send_request(method, url, headers, json_body, ssl_context):
+    label = None
+    try:
+        async with asyncio.timeout(transport.REQUEST_SECONDS):
+            async with httpx.AsyncClient(
+                timeout=transport.REQUEST_SECONDS, verify=ssl_context
+            ) as client:
+                async with client.stream(
+                    method, url, headers=headers, json=json_body
+                ) as response:
+                    label = http_label(response.status_code)
+                    return await response_panel(response)
+    except (TimeoutError, httpx.TimeoutException):
+        logger.warning("Upstream timeout")
+        return format_error(label or "Request failed", "Request deadline exceeded. "
+                            "The request may have been processed. Check before retrying.")
+    except RecursionError:
+        return format_error("Cannot encode request", "Reduce the nesting depth of the JSON body.")
+    except UnicodeEncodeError:
+        logger.warning("Request encoding error")
+        return format_error("Cannot encode request", "Use an ASCII token and valid Unicode in the body.")
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        logger.warning("Upstream transport error (%s)", type(exc).__name__)
+        if label:
+            return format_error(label, "The connection closed before the response body was complete.")
+        if isinstance(exc, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
+            detail = "Invalid destination. Use an HTTP or HTTPS URL."
+        elif isinstance(exc, httpx.LocalProtocolError):
+            detail = "Invalid request. Check the URL and bearer token."
+        elif isinstance(exc, httpx.ConnectError):
+            detail = "Connection failed. Check the hostname, port and TLS settings."
+        else:
+            detail = "No response received. The request may have been processed. Check before retrying."
+        return format_error("Request failed", detail)
+
+
+async def until_disconnected(request: Request, operation):
+    """Stop the upstream request when the browser leaves, including idle reads."""
+    async def disconnected():
+        while (await request.receive())["type"] != "http.disconnect":
+            await asyncio.sleep(0)
+
+    watcher = asyncio.create_task(disconnected())
+    tasks = [watcher]
+    try:
+        await asyncio.sleep(0)
+        if watcher.done():
+            return ""
+        task = asyncio.create_task(operation())
+        tasks.append(task)
+        await asyncio.wait({task, watcher}, return_when=asyncio.FIRST_COMPLETED)
+        return task.result() if task.done() else ""
+    finally:
+        for pending in tasks:
+            if not pending.done():
+                pending.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 @app.post("/api-call", response_class=HTMLResponse)
 async def make_api_call(request: Request) -> HTMLResponse:
     if not is_from_tester_ui(request):
-        logger.warning(
-            "Rejected a cross-origin /api-call submission from origin %s",
-            request.headers.get("Origin", "<none>"),
-        )
+        logger.warning("Rejected a cross-origin API submission")
         return format_error("This endpoint only accepts requests from the tester page")
 
     try:
-        form = await request.form()
+        async with request.form() as form:
+            if any(not isinstance(value, str) for _, value in form.multi_items()):
+                return format_error("Expected text fields")
+            headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
+            if token := form.get("token", "").strip():
+                if not token.isascii() or not token.isprintable() or " " in token:
+                    return format_error("Cannot encode request", "Use an ASCII token without whitespace.")
+                headers["Authorization"] = f"Bearer {token}"
+            method = form.get("method", "POST")
+            if method not in ALLOWED_METHODS:
+                return format_error("Unsupported method")
+            body = form.get("body")
+            try:
+                json_body = jsonutil.loads(body) if method == "POST" and body else None
+            except (ValueError, RecursionError):
+                return format_error("Invalid JSON request or number outside the supported range")
+            url = form.get("base_url", "")
 
-        headers = {"Content-Type": "application/json"}
-        if token := form.get("token"):
-            headers["Authorization"] = f"Bearer {token}"
+        async def submit():
+            try:
+                ssl_context = await asyncio.to_thread(build_tls_options)
+            except ValueError as exc:
+                logger.error("TLS configuration error")
+                return format_error("TLS configuration error", str(exc))
+            return await send_request(method, url, headers, json_body, ssl_context)
 
-        method = form.get("method", "POST")
-        if method not in ALLOWED_METHODS:
-            return format_error(f"Unsupported method: {method}")
+        return await until_disconnected(request, submit)
+    except Exception as exc:
+        logger.error("API call failed (%s)", type(exc).__name__)
+        return format_error("API call failed", "Check the request fields and server configuration.")
 
-        body = form.get("body")
-        json_body = json.loads(body) if method == "POST" and body else None
 
-        try:
-            # Off the event loop: reading and parsing the CA bundle and the
-            # client key is blocking file I/O, and a slow or contended disk
-            # would otherwise stall every concurrent request.
-            ssl_context = await asyncio.to_thread(build_tls_options)
-        except ValueError as tls_err:
-            logger.error(f"TLS configuration error: {tls_err}")
-            return format_error("TLS configuration error", str(tls_err))
-
-        async with httpx.AsyncClient(timeout=90.0, verify=ssl_context) as client:
-            response = await client.request(
-                method=method,
-                url=form.get("base_url"),
-                headers=headers,
-                json=json_body
-            )
-            response.raise_for_status()
-            return format_json_response(response.json())
-    except httpx.HTTPStatusError as http_err:
-        status = http_err.response.status_code
-        logger.error(f"HTTP error occurred: {status} - {http_err.response.text}")
-        reason = http_err.response.reason_phrase
-        title = f"HTTP {status} {reason}".strip()
-        return format_error(title, http_err.response.text)
-    except httpx.RequestError as req_err:
-        logger.error(f"Request error occurred: {str(req_err)}")
-        return format_error("Request failed", str(req_err))
-    except Exception as e:
-        logger.error(f"Error during API call: {str(e)}")
-        return format_error("Error during API call", str(e))
-
-def format_json_response(data: any) -> str:
+def format_json_response(data: object) -> str:
+    # Deeply nested inputs can expand dramatically when indented.
     try:
-        formatted_json = json.dumps(data, indent=2)
+        parts = []
+        size = 0
+        for part in json.JSONEncoder(indent=2, allow_nan=False).iterencode(data):
+            size += len(part)
+            if size > transport.RESPONSE_LIMIT:
+                # Indentation can be much larger than the accepted compact input.
+                compact = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+                safe = compact.encode("utf-8", "backslashreplace").decode("utf-8")
+                return f'<pre class="response-area">{html.escape(safe)}</pre>'
+            parts.append(part)
+        formatted_json = "".join(parts)
+        if size > 100_000:
+            return f'<pre class="response-area">{html.escape(formatted_json)}</pre>'
         formatter = HtmlFormatter(style="github-dark")
         highlighted = highlight(formatted_json, JsonLexer(), formatter)
-        css = formatter.get_style_defs()
-
         return (
-            f'<style>{css}</style>'
+            f'<style>{formatter.get_style_defs()}</style>'
             f'<div class="response-area" style="white-space: pre;">{highlighted}</div>'
         )
-    except Exception as e:
-        logger.error(f"Error formatting JSON response: {str(e)}")
-        return format_error("Could not format the response", str(e))
+    except (RecursionError, ValueError):
+        return format_error("Could not format the response")
+
+
+def listen_options():
+    if port := os.environ.get("OAT_LOCAL_PORT"):
+        return {"host": "127.0.0.1", "port": int(port)}
+    return {"host": "0.0.0.0", "port": 9000}
+
 
 def main():
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=9000)
+    uvicorn.run(app, **listen_options(), access_log=False)
+
 
 if __name__ == "__main__":
     main()
