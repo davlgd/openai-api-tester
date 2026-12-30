@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fresh converter verification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "analyzer",
+    "operation",
+    "outcome",
+    "profile",
+    "ruleset",
+    "definition",
+    "expected_calls",
+    "checks",
+    "inspection"
+  ],
+  "properties": {
+    "schema": {
+      "const": "oat.verification/1"
+    },
+    "analyzer": {
+      "type": "string",
+      "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"
+    },
+    "operation": {
+      "const": "verify"
+    },
+    "outcome": {
+      "enum": [
+        "pass",
+        "fail",
+        "inconclusive"
+      ]
+    },
+    "profile": {
+      "const": "responses-sse/1"
+    },
+    "ruleset": {
+      "const": "responses/1"
+    },
+    "definition": {
+      "const": "oat.expect/1"
+    },
+    "expected_calls": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "structure",
+        "mapping",
+        "arguments",
+        "completed-output"
+      ],
+      "properties": {
+        "structure": {
+          "$ref": "#/$defs/check"
+        },
+        "mapping": {
+          "$ref": "#/$defs/check"
+        },
+        "arguments": {
+          "$ref": "#/$defs/check"
+        },
+        "completed-output": {
+          "$ref": "#/$defs/check"
+        }
+      }
+    },
+    "inspection": {
+      "type": "object",
+      "description": "Full inspection conforming to report-v1.json.",
+      "required": [
+        "schema",
+        "analyzer",
+        "profile",
+        "ruleset",
+        "operation",
+        "outcome",
+        "capture",
+        "bytes",
+        "events",
+        "tail",
+        "finding",
+        "additional_conflicts",
+        "gaps",
+        "unevaluated"
+      ],
+      "properties": {
+        "schema": {
+          "const": "oat.report/1"
+        },
+        "operation": {
+          "const": "inspect"
+        },
+        "profile": {
+          "const": "responses-sse/1"
+        },
+        "ruleset": {
+          "const": "responses/1"
+        },
+        "outcome": {
+          "enum": [
+            "pass",
+            "fail",
+            "inconclusive"
+          ]
+        },
+        "finding": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "unevaluated": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "reason",
+        "at",
+        "slot"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "pass",
+            "fail",
+            "inconclusive"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "event",
+                "start",
+                "end"
+              ],
+              "properties": {
+                "event": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          ]
+        },
+        "slot": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 63
+            }
+          ]
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "outcome": {
+        "const": "pass"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "checks": {
+        "additionalProperties": {
+          "properties": {
+            "outcome": {
+              "const": "pass"
+            }
+          }
+        }
+      },
+      "inspection": {
+        "properties": {
+          "outcome": {
+            "const": "pass"
+          },
+          "gaps": {
+            "maxItems": 0
+          },
+          "unevaluated": {
+            "maxItems": 0
+          },
+          "finding": {
+            "type": "null"
+          },
+          "additional_conflicts": {
+            "const": 0
+          },
+          "tail": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  }
+}
