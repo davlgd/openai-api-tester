@@ -66,6 +66,41 @@ class ChatTests(unittest.TestCase):
         events = chunks() + [{"type": "[DONE]"}]
         self.assertNotEqual(inspect(events, done=False)["outcome"], "pass")
 
+    def test_unknown_extensions_preserve_observed_reference_conflicts(self):
+        for update, gap in [
+            ({"id": "other", "extra": {}}, "unknown_tool_shape"),
+            ({"id": "other", "type": "other"}, "unknown_tool_shape"),
+            ({"id": "call", "index": 1, "extra": {}}, "unknown_tool_shape"),
+            ({"function": {"name": "other", "extra": {}}}, "unknown_function_shape"),
+        ]:
+            rows = chunks()
+            rows[1]["choices"][0]["delta"]["tool_calls"][0].update(update)
+            report = inspect(rows)
+            self.assertIn(gap, report["gaps"])
+            finding = report["finding"]
+            self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                             ("chat.reference", 1, 2))
+        rows = chunks()
+        rows[0]["choices"][0]["delta"]["tool_calls"][0]["extra"] = {}
+        self.assertEqual(inspect(rows)["outcome"], "inconclusive")
+        rows = chunks()
+        rows[1]["choices"][0]["delta"]["tool_calls"][0].update(type="other", function={"name": "other"})
+        report = inspect(rows)
+        self.assertIn("unknown_tool_shape", report["gaps"])
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["outcome"], "inconclusive")
+
+    def test_missing_delta_does_not_erase_a_known_finish(self):
+        rows = chunks()
+        del rows[2]["choices"][0]["delta"]
+        self.assertEqual(inspect(rows)["outcome"], "inconclusive")
+        rows.insert(1, rows.pop(2))
+        report = inspect(rows)
+        self.assertIn("missing_choice_delta", report["gaps"])
+        finding = report["finding"]
+        self.assertEqual((finding["rule"], finding["previous"]["event"], finding["at"]["event"]),
+                         ("chat.finish", 2, 3))
+
     def test_required_metadata_and_ambiguous_completion(self):
         for key in ("model", "created", "id"):
             rows = chunks()

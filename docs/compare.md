@@ -57,6 +57,8 @@ The default is `responses-sse/1`. Use `--right-profile` to label the second file
 
 The Responses profile covers text messages, reasoning items and function calls. A turn containing only function calls is valid. The Chat profile covers one completion, assistant choices, text, refusals and indexed function calls. Each choice must have a recognizable opening. A missing end marker, absent argument fields or an unknown extension can leave a gap. Tool arguments are compared as strings. Their syntax and validity for the tool are outside this check. A length limit or content filter also prevents a complete verdict. These profiles examine references and boundaries. They do not validate every optional field.
 
+An evidence gap can coexist with a finding. For example, two different IDs opening at one index in the same response prove a collision even if an item type is missing. A refusal fragment referencing a reasoning item contradicts its channel. In Chat, an unknown tool field cannot erase a changed call ID, and a missing delta cannot erase an explicit finish reason.
+
 The [synthetic case format](schemas/case-v1.json) records its own profile. Local capture, `report`, synthetic export and replay currently use `responses-sse/1` only. Use `inspect` or `compare` with `--profile chat-sse/1` for recorded Chat chunks.
 
 ## Compare client outcomes
