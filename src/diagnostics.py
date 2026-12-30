@@ -90,6 +90,7 @@ class Item:
     function: str | None
     fragments: list[str] = field(default_factory=list)
     first_delta: Event | None = None
+    confirmed_deltas: list[Event] = field(default_factory=list)
     arguments_done: Event | None = None
     closed: Event | None = None
     arguments: str | None = None
@@ -108,6 +109,7 @@ class Response:
     by_name: dict[str, int] = field(default_factory=dict)
     observed_names: set[str] = field(default_factory=set)
     last: Event | None = None
+    progress: list[Event] = field(default_factory=list)
     last_sequence: int | None = None
     fragment_gap: bool = False
     uncertain_since: int | None = None
@@ -201,6 +203,8 @@ class Analyzer:
         data = event.value
         kind = data.get("type")
         if event.sentinel:
+            if event.event_type not in ("", "message", "done"):
+                self.gap("named_end_marker")
             if self.current:
                 self.gap("no_terminal", "item.lifecycle", "arguments.value", "output.final")
                 self.current = None
@@ -237,7 +241,9 @@ class Analyzer:
                 return
             current.uncertain_since = None
             current.unnumbered_since = None
-            if kind in TERMINALS:
+            if kind not in TERMINALS:
+                current.progress.append(event)
+            else:
                 current.last = event
                 self.current = None
                 if kind != "response.completed":
@@ -346,6 +352,8 @@ class Analyzer:
                     self.gap("missing_fragment", "arguments.value")
                 else:
                     item.first_delta = item.first_delta or event
+                    if item.fragments_known and not current.fragment_gap:
+                        item.confirmed_deltas.append(event)
                     item.fragments.append(data["delta"])
             else:
                 if "name" in data:
