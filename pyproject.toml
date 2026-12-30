@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openai-api-tester"
-version = "0.2.1"
+version = "0.3.0"
 description = "A tool designed to interact with APIs compatible with OpenAI's format."
 license = "Apache-2.0"
 readme = "README.md"
@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.scripts]
-openai-api-tester = "src.server:main"
+openai-api-tester = "src.cli:main"
 
 [tool.setuptools]
 packages = ["src"]
@@ -28,3 +28,8 @@ include-package-data = false
 
 [tool.setuptools.package-data]
 "src" = ["templates/*.html", "templates/partials/*.html", "static/*", "static/js/*", "static/css/*", "static/images/*"]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23,<5",
+]
