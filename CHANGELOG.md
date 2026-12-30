@@ -4,6 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
+### Fixed
+
+- Keep the earliest proven call mismatch and reject reported failures on individual calls. Unexpected progress output now prevents a successful verification.
+- Recognize index collisions even with a missing item type. Check earlier channels and call identities when a closing or final item supplies the type. Retain explicit Chat references and finish reasons across incomplete chunks.
+- Under `responses/1`, text or refusal events on reasoning items and reasoning events on messages now fail inspection (exit 1). An argument event alone on an unknown item type now leaves inspection inconclusive (exit 3).
+- Invalid or inconsistent opening message parts and unrecognized content parts on reasoning items can now make inspection inconclusive (exit 3). The live stream check accepts `content: null` at message opening.
+- Report the earliest conflicting event even when a final response supplies types for several items at once.
+- Keep a proven fragment mismatch at argument completion even when a later gap obscures the item close.
+- Read a UTF-8 byte order mark only at the start of a stream. Capture and offline analysis now agree when a later field begins with that character.
+- Reject impossible transfers in `verify-session` definitions. Preserve explicit attempt routes when a referenced turn is missing.
+- Reject saved runs with inconsistent request or byte limits during replay.
+- Preserve decimal digits and a literal `null` in ordinary **Send** requests. Reject duplicate form fields, duplicate JSON keys and unpaired surrogates in keys. Keep certificate paths out of error panels.
+- When `SSL_CERT_DIR` supplies the web trust settings, require at least one existing directory before sending. This check also applies to plain HTTP and local capture. It does not establish that the certificates are readable or trusted.
+- Reject `--baseline` with `--repeat`. Explain aborted analyses and check evidence order, successful check reasons and the exact client differences during qualification.
+
+### Scope
+
+- The 45 synthetic expectations are unchanged. Independent human trials remain pending.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added
@@ -192,7 +213,8 @@ Run the paired examples in `examples/session`. The broken session drops one resu
 
 - Initial release: `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/embeddings`.
 
-[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/davlgd/openai-api-tester/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/davlgd/openai-api-tester/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/davlgd/openai-api-tester/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/davlgd/openai-api-tester/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/davlgd/openai-api-tester/compare/v0.6.0...v0.7.0
