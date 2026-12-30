@@ -1,0 +1,22 @@
+{
+  "schema": "oat.expect/1",
+  "profile": "responses-sse/1",
+  "ruleset": "responses/1",
+  "binding": "output-index",
+  "checks": [
+    "structure",
+    "mapping",
+    "arguments",
+    "completed-output"
+  ],
+  "calls": [
+    {
+      "function": "echo",
+      "arguments": "{\"n\":1}"
+    },
+    {
+      "function": "echo",
+      "arguments": "{\"n\":2}"
+    }
+  ]
+}

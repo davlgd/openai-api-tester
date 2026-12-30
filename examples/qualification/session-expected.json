@@ -1,0 +1,47 @@
+{
+  "schema": "oat.session-expect/1",
+  "profile": "agent-session/1",
+  "ruleset": "session/1",
+  "max_executions": 1,
+  "attempts": [
+    {
+      "turn": "T1",
+      "via": "initial",
+      "status": "interrupted",
+      "operations": [
+        "A"
+      ]
+    },
+    {
+      "turn": "T1",
+      "via": "retry",
+      "status": "completed",
+      "operations": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "turn": "T2",
+      "via": "initial",
+      "status": "failed",
+      "operations": []
+    },
+    {
+      "turn": "T2",
+      "via": "fallback",
+      "status": "completed",
+      "operations": []
+    }
+  ],
+  "transfers": [
+    {
+      "from": "T1",
+      "to": "T2",
+      "operations": [
+        "A",
+        "B"
+      ]
+    }
+  ]
+}

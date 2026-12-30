@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic qualification manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","name","target","source","totals","cases"],
+  "properties": {
+    "schema": {"const":"oat.fixtures/1"},
+    "name": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"},
+    "target": {"type":"string","pattern":"^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "source": {"const":"synthetic"},
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["external_incidents","patterns","fail","pass","inconclusive","distinct_controls","repeated_variants"],
+      "properties": {
+        "external_incidents": {"const":0},
+        "patterns": {"type":"integer","minimum":1},
+        "fail": {"type":"integer","minimum":1},
+        "pass": {"type":"integer","minimum":1},
+        "inconclusive": {"type":"integer","minimum":1},
+        "distinct_controls": {"type":"integer","minimum":1},
+        "repeated_variants": {"type":"integer","minimum":0}
+      }
+    },
+    "cases": {"type":"array","items":{"$ref":"#/$defs/pattern"},"minItems":1,"maxItems":200,"uniqueItems":true}
+  },
+  "$defs": {
+    "pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "mechanism",
+        "limit",
+        "point",
+        "profile",
+        "ruleset",
+        "operation",
+        "definition",
+        "failure",
+        "control",
+        "uncertain"
+      ],
+      "properties": {
+        "id": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"},
+        "mechanism": {"type":"string","minLength":1},
+        "limit": {"type":"string","minLength":1},
+        "point": {"enum":["unknown","client-input","server-output","gateway-input","gateway-output","per-event"]},
+        "profile": {"enum":["responses-sse/1","chat-sse/1","agent-session/1"]},
+        "ruleset": {"enum":["responses/1","chat/1","session/1"]},
+        "operation": {"enum":["inspect","compare","verify","verify-session"]},
+        "definition": {"oneOf":[{"type":"null"}, {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"}]},
+        "failure": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input","outcome","reason","event"],
+          "properties": {
+            "input": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"},
+            "outcome": {"const":"fail"},
+            "reason": {"type":"string","minLength":1},
+            "event": {"oneOf":[{"type":"null"}, {"type":"integer","minimum":1,"maximum":10000}]}
+          }
+        },
+        "control": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input","outcome"],
+          "properties": {"input":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"},"outcome":{"const":"pass"}}
+        },
+        "uncertain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input","outcome","reason"],
+          "properties": {
+            "input": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"},
+            "outcome": {"const":"inconclusive"},
+            "reason": {"type":"string","minLength":1}
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "profile": {"const":"responses-sse/1"},
+            "ruleset": {"const":"responses/1"},
+            "operation": {"enum":["inspect","compare"]},
+            "definition": {"type":"null"}
+          }
+        },
+        {
+          "properties": {
+            "profile": {"const":"responses-sse/1"},
+            "ruleset": {"const":"responses/1"},
+            "operation": {"enum":["verify"]},
+            "definition": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"}
+          }
+        },
+        {
+          "properties": {
+            "profile": {"const":"chat-sse/1"},
+            "ruleset": {"const":"chat/1"},
+            "operation": {"enum":["inspect"]},
+            "definition": {"type":"null"}
+          }
+        },
+        {
+          "properties": {
+            "profile": {"const":"agent-session/1"},
+            "ruleset": {"const":"session/1"},
+            "operation": {"enum":["verify-session"]},
+            "definition": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,80}$"}
+          }
+        }
+      ]
+    }
+  }
+}

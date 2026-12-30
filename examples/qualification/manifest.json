@@ -1,0 +1,392 @@
+{
+  "schema": "oat.fixtures/1",
+  "name": "evidence-15-b",
+  "target": "0.9.0",
+  "source": "synthetic",
+  "totals": {
+    "external_incidents": 0,
+    "patterns": 15,
+    "fail": 15,
+    "pass": 15,
+    "inconclusive": 15,
+    "distinct_controls": 5,
+    "repeated_variants": 0
+  },
+  "cases": [
+    {
+      "id": "occupied-slot",
+      "mechanism": "The second output opening reuses slot zero.",
+      "limit": "A missing boundary could separate the openings.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "occupied-slot-failure",
+        "outcome": "fail",
+        "reason": "index.collision",
+        "event": 4
+      },
+      "control": {
+        "input": "parallel",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "occupied-slot-uncertain",
+        "outcome": "inconclusive",
+        "reason": "unknown_boundary"
+      }
+    },
+    {
+      "id": "crossed-fragment",
+      "mechanism": "An argument delta points at the other parallel item.",
+      "limit": "An absent identifier does not identify a different call.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "crossed-fragment-failure",
+        "outcome": "fail",
+        "reason": "item.reference",
+        "event": 5
+      },
+      "control": {
+        "input": "parallel",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "crossed-fragment-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_item_reference"
+      }
+    },
+    {
+      "id": "duplicate-close",
+      "mechanism": "A closed item receives a second completion.",
+      "limit": "A second closing observation does not demonstrate a second execution.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "duplicate-close-failure",
+        "outcome": "fail",
+        "reason": "item.lifecycle",
+        "event": 11
+      },
+      "control": {
+        "input": "parallel",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "duplicate-close-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_item_completion"
+      }
+    },
+    {
+      "id": "fragment-value",
+      "mechanism": "The completed arguments contradict the fragments.",
+      "limit": "The check compares exact strings and cannot fill a missing fragment.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "fragment-value-failure",
+        "outcome": "fail",
+        "reason": "arguments.value",
+        "event": 9
+      },
+      "control": {
+        "input": "parallel",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "fragment-value-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_fragment"
+      }
+    },
+    {
+      "id": "reordered-final",
+      "mechanism": "Final output reverses two previously observed items.",
+      "limit": "The result does not tell us what a client reconstructed.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "reordered-final-failure",
+        "outcome": "fail",
+        "reason": "output.final",
+        "event": 13
+      },
+      "control": {
+        "input": "parallel",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "reordered-final-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_output"
+      }
+    },
+    {
+      "id": "call-reassigned",
+      "mechanism": "One tool index changes its identifier within the same choice.",
+      "limit": "An omitted identifier on a continuation is allowed.",
+      "point": "client-input",
+      "profile": "chat-sse/1",
+      "ruleset": "chat/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "call-reassigned-failure",
+        "outcome": "fail",
+        "reason": "chat.reference",
+        "event": 2
+      },
+      "control": {
+        "input": "chat-usage",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "call-reassigned-uncertain",
+        "outcome": "inconclusive",
+        "reason": "incomplete_tool_call"
+      }
+    },
+    {
+      "id": "late-delta",
+      "mechanism": "A choice receives another delta after its finish reason.",
+      "limit": "A usage-only chunk has no choice and is valid after completion.",
+      "point": "client-input",
+      "profile": "chat-sse/1",
+      "ruleset": "chat/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "late-delta-failure",
+        "outcome": "fail",
+        "reason": "chat.finish",
+        "event": 4
+      },
+      "control": {
+        "input": "chat-usage",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "late-delta-uncertain",
+        "outcome": "inconclusive",
+        "reason": "unfinished_choice"
+      }
+    },
+    {
+      "id": "trailing-chunk",
+      "mechanism": "A chunk follows the closing usage report.",
+      "limit": "A capture without the final marker may be incomplete.",
+      "point": "client-input",
+      "profile": "chat-sse/1",
+      "ruleset": "chat/1",
+      "operation": "inspect",
+      "definition": null,
+      "failure": {
+        "input": "trailing-chunk-failure",
+        "outcome": "fail",
+        "reason": "chat.boundary",
+        "event": 5
+      },
+      "control": {
+        "input": "chat-usage",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "trailing-chunk-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_end_marker"
+      }
+    },
+    {
+      "id": "missing-call",
+      "mechanism": "A complete output omits the second required call.",
+      "limit": "The independently selected test requires exactly two calls.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "verify",
+      "definition": "calls-expected",
+      "failure": {
+        "input": "missing-call-failure",
+        "outcome": "fail",
+        "reason": "wrong_call_count",
+        "event": 7
+      },
+      "control": {
+        "input": "two-calls",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "missing-call-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_completion"
+      }
+    },
+    {
+      "id": "swapped-values",
+      "mechanism": "A consistent stream attaches the wrong argument to each required index.",
+      "limit": "Identical expected arguments would hide this swap.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "verify",
+      "definition": "calls-expected",
+      "failure": {
+        "input": "swapped-values-failure",
+        "outcome": "fail",
+        "reason": "wrong_fragments",
+        "event": 6
+      },
+      "control": {
+        "input": "two-calls",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "swapped-values-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_argument_evidence"
+      }
+    },
+    {
+      "id": "shared-id",
+      "mechanism": "Two required calls share one call identifier.",
+      "limit": "Distinct output items alone do not prove distinct calls.",
+      "point": "gateway-output",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "verify",
+      "definition": "calls-expected",
+      "failure": {
+        "input": "shared-id-failure",
+        "outcome": "fail",
+        "reason": "shared_call_id",
+        "event": 3
+      },
+      "control": {
+        "input": "two-calls",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "shared-id-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_call_identity"
+      }
+    },
+    {
+      "id": "client-loss",
+      "mechanism": "Two linked client observations disagree on call count for identical bytes.",
+      "limit": "The counts are supplied observations. No stream event proves a client result.",
+      "point": "client-input",
+      "profile": "responses-sse/1",
+      "ruleset": "responses/1",
+      "operation": "compare",
+      "definition": null,
+      "failure": {
+        "input": "client-loss-failure",
+        "outcome": "fail",
+        "reason": "calls",
+        "event": null
+      },
+      "control": {
+        "input": "equal-observations",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "client-loss-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_record"
+      }
+    },
+    {
+      "id": "lost-result",
+      "mechanism": "The next request omits a required result from the prior turn.",
+      "limit": "A hidden history cannot establish a dropped result.",
+      "point": "per-event",
+      "profile": "agent-session/1",
+      "ruleset": "session/1",
+      "operation": "verify-session",
+      "definition": "session-expected",
+      "failure": {
+        "input": "lost-result-failure",
+        "outcome": "fail",
+        "reason": "result_links",
+        "event": 13
+      },
+      "control": {
+        "input": "retry",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "lost-result-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_input"
+      }
+    },
+    {
+      "id": "repeated-execution",
+      "mechanism": "Two distinct execution receipts refer to the same logical operation.",
+      "limit": "Repeated delivery or a copied receipt cannot prove a second execution or external effect.",
+      "point": "per-event",
+      "profile": "agent-session/1",
+      "ruleset": "session/1",
+      "operation": "verify-session",
+      "definition": "session-expected",
+      "failure": {
+        "input": "repeated-execution-failure",
+        "outcome": "fail",
+        "reason": "repeated_execution",
+        "event": 18
+      },
+      "control": {
+        "input": "retry",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "repeated-execution-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_delivery"
+      }
+    },
+    {
+      "id": "failed-fallback",
+      "mechanism": "The expected recovery attempt ends in failure.",
+      "limit": "No observed ending leaves recovery unresolved.",
+      "point": "per-event",
+      "profile": "agent-session/1",
+      "ruleset": "session/1",
+      "operation": "verify-session",
+      "definition": "session-expected",
+      "failure": {
+        "input": "failed-fallback-failure",
+        "outcome": "fail",
+        "reason": "unexpected_completion",
+        "event": 17
+      },
+      "control": {
+        "input": "retry",
+        "outcome": "pass"
+      },
+      "uncertain": {
+        "input": "failed-fallback-uncertain",
+        "outcome": "inconclusive",
+        "reason": "missing_completion"
+      }
+    }
+  ]
+}
