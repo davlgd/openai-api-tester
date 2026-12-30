@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic output index collision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "analyzer", "profile", "ruleset", "capture", "events", "expect"],
+  "properties": {
+    "schema": {"const": "oat.case/1"},
+    "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "profile": {"const": "responses-sse/1"},
+    "ruleset": {"const": "responses/1"},
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["point", "start", "end"],
+      "properties": {
+        "point": {"enum": ["unknown", "client-input", "server-output", "gateway-input", "gateway-output"]},
+        "start": {"const": "observed"},
+        "end": {"const": "unknown"}
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "prefixItems": [
+        {
+          "const": {
+            "type": "response.created",
+            "sequence_number": 0,
+            "response": {"id": "demo", "status": "in_progress", "output": []}
+          }
+        },
+        {
+          "const": {
+            "type": "response.in_progress",
+            "sequence_number": 1,
+            "response": {"id": "demo", "status": "in_progress", "output": []}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "sequence_number", "output_index", "item"],
+          "properties": {
+            "type": {"const": "response.output_item.added"},
+            "sequence_number": {"const": 2},
+            "output_index": {"const": 0},
+            "item": {
+              "enum": [
+                {"type": "function_call", "id": "A", "name": "echo", "call_id": "call_A", "arguments": ""},
+                {"type": "message", "id": "A", "role": "assistant", "content": []},
+                {"type": "reasoning", "id": "A", "summary": []}
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "sequence_number", "output_index", "item"],
+          "properties": {
+            "type": {"const": "response.output_item.added"},
+            "sequence_number": {"const": 3},
+            "output_index": {"const": 0},
+            "item": {
+              "enum": [
+                {"type": "function_call", "id": "B", "name": "echo", "call_id": "call_B", "arguments": ""},
+                {"type": "message", "id": "B", "role": "assistant", "content": []},
+                {"type": "reasoning", "id": "B", "summary": []}
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "expect": {
+      "const": {"rule": "index.collision", "relation": "different-items-same-index", "previous": 3, "at": 4}
+    }
+  }
+}

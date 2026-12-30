@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Command error",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "analyzer", "outcome", "message"],
+  "properties": {
+    "schema": {"const": "oat.error/1"},
+    "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "outcome": {"enum": ["unsupported", "error"]},
+    "message": {"type": "string", "minLength": 1}
+  }
+}

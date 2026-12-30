@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Diagnostic rules",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "analyzer", "profile", "ruleset", "operation", "outcome", "rules"],
+  "properties": {
+    "schema": {"const": "oat.rules/1"},
+    "analyzer": {"type": "string", "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}$"},
+    "profile": {"const": "responses-sse/1"},
+    "ruleset": {"const": "responses/1"},
+    "operation": {"const": "rules"},
+    "outcome": {"const": "pass"},
+    "rules": {
+      "type": "object",
+      "propertyNames": {"enum": ["index.collision", "item.reference", "item.lifecycle", "arguments.value", "output.final"]},
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expected", "observed", "impact", "next_check", "limit"],
+        "properties": {
+          "expected": {"type": "string", "minLength": 1},
+          "observed": {"type": "string", "minLength": 1},
+          "impact": {"type": "string", "minLength": 1},
+          "next_check": {"type": "string", "minLength": 1},
+          "limit": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

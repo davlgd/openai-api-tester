@@ -1,6 +1,7 @@
 """Build, install and launch each artifact outside the source checkout."""
 
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import platform
@@ -67,6 +68,56 @@ def check(label, command, folder):
         print(f"PASS {label} · home and {len(paths)} referenced paths", flush=True)
 
 
+def offline(label, command, folder):
+    """Use actual installed entry points with an audit hook that forbids sockets."""
+    guard = folder / "offline"
+    guard.mkdir(exist_ok=True)
+    (guard / "sitecustomize.py").write_text(
+        "import os, sys\n"
+        "def guard(event, args):\n"
+        "    if event.startswith('socket.'):\n"
+        "        os._exit(79)\n"
+        "sys.addaudithook(guard)\n"
+        "open(os.environ['OAT_AUDIT'], 'w').close()\n"
+    )
+    marker = guard / "checked"
+    env = {**os.environ, "PYTHONPATH": str(guard), "OAT_AUDIT": str(marker)}
+
+    def run(*args, expected=0, data=b""):
+        marker.unlink(missing_ok=True)
+        result = subprocess.run([*command, *args], input=data, capture_output=True,
+                                env=env, cwd=folder, timeout=15)
+        assert marker.exists(), "missing socket guard"
+        assert result.returncode == expected, (args, result.stderr[:160], result.stdout[:160])
+        assert not result.stderr, result.stderr[:160]
+        return result.stdout
+
+    raw = folder / (label + ".sse")
+    case = folder / (label + ".json")
+    for example, code in [("control", 0), ("cut", 3), ("collision", 1)]:
+        data = run("sample", example)
+        raw.write_bytes(data)
+        flags = ["--json", "--at", "client-input"]
+        result = run("inspect", str(raw), *flags, expected=code)
+        assert result == run("inspect", "-", *flags, expected=code, data=data)
+        assert json.loads(result)["outcome"] == {0: "pass", 3: "inconclusive", 1: "fail"}[code]
+    text = run("inspect", str(raw), "--at", "client-input", "--case-out", str(case), expected=1)
+    assert b"event 4" in text and b"event 3" in text
+    raw.unlink()
+    assert b"index.collision" in run("rules", "index.collision")
+    assert b"unsupported" in run("rules", "unknown", "--json", expected=4)
+    assert b'"error"' in run("inspect", "-", "--json", expected=2, data=b"data: {\n\n")
+    assert json.loads(run("replay", str(case), "--json"))["outcome"] == "pass"
+    if os.name != "nt":
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        with os.fdopen(write_fd, "wb") as stream:
+            broken = subprocess.run([*command, "rules"], stdout=stream, stderr=subprocess.PIPE,
+                                    env=env, cwd=folder, timeout=15)
+            assert broken.returncode == 2 and not broken.stderr
+    print(f"PASS {label} · offline commands with sockets blocked", flush=True)
+
+
 def exercise(directory):
     wheel, = directory.glob("*.whl")
     source, = directory.glob("*.tar.gz")
@@ -79,7 +130,9 @@ def exercise(directory):
             suffix = ".exe" if os.name == "nt" else ""
             python = scripts / ("python" + suffix)
             subprocess.run(["uv", "pip", "install", "--python", python, pkg], cwd=folder, check=True)
-            check(label, [scripts / ("openai-api-tester" + suffix)], folder)
+            command = [scripts / ("openai-api-tester" + suffix)]
+            offline(label, command, folder)
+            check(label, command, folder)
         check("one-shot", ["uvx", "--python", sys.executable, "--from", wheel.as_uri(),
                            "openai-api-tester"], folder)
         check("checkout launcher", ["uv", "run", "--project", ROOT, "--locked",
