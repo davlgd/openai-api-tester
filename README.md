@@ -83,7 +83,7 @@ Inspect a sequence of turns offline. [Run the session example](https://github.co
 
 For local use, set `OAT_LOCAL_PORT` to an available port such as `9000` before running `openai-api-tester` without arguments. Open `http://127.0.0.1:9000`, set the destination, select an operation and review the request before sending. Change the URL if you chose a different port.
 
-With `OAT_LOCAL_PORT` set, the ordinary web tester listens on IPv4 loopback only. In development this also turns off automatic reload. With the variable unset, the ordinary launcher listens on all IPv4 interfaces. See [deployment and access](#deploy-the-web-tester) before sharing an instance.
+With `OAT_LOCAL_PORT` set, the ordinary web tester listens on IPv4 loopback only. In development this also turns off automatic reload. Use an integer from 1 to 65535. An empty value (`OAT_LOCAL_PORT=`) stops startup. To allow shared access, remove the variable entirely (for example, `unset OAT_LOCAL_PORT` in a POSIX shell). With the variable unset, the ordinary launcher listens on all IPv4 interfaces. See [deployment and access](#deploy-the-web-tester) before sharing an instance.
 
 For a POST request, **Send** validates the JSON and transmits the submitted text as UTF-8, preserving decimal digits. An empty field sends no body. The text `null` sends the JSON value `null`. [Send and capture](https://github.com/davlgd/openai-api-tester/blob/main/docs/sharing.md#capture-a-response-you-request) rebuilds the object to set capture options and can round long decimals.
 
