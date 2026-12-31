@@ -354,6 +354,9 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
             ("close", 25, "observed", "pass", 0),
             ("read_after_full", 25, "transport", "error", 2),
             ("read_after_prefix", 12, "transport", "error", 2),
+            ("closed_read_after_full", 25, "transport", "error", 2),
+            ("closed_read_after_prefix", 12, "transport", "error", 2),
+            ("closed_then_end", 25, "observed", "pass", 0),
         ):
             with self.subTest(kind=kind):
                 class Body(httpx.AsyncByteStream):
@@ -362,10 +365,14 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
 
                     async def __aiter__(self):
                         yield body[:12]
-                        if kind == "read_after_prefix":
+                        if kind == "closed_read_after_prefix":
+                            await response.aclose()
+                        if kind in ("read_after_prefix", "closed_read_after_prefix"):
                             raise httpx.ReadError(SECRET)
                         yield body[12:]
-                        if kind == "read_after_full":
+                        if kind in ("closed_read_after_full", "closed_then_end"):
+                            await response.aclose()
+                        if kind in ("read_after_full", "closed_read_after_full"):
                             raise httpx.ReadError(SECRET)
                         self.ended = True
 
@@ -381,7 +388,9 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
                 report = await self.observed(plan("models"), [response])
                 self.assertEqual(len(self.seen), 1)
                 self.assertEqual(source.close_count, 1)
-                self.assertEqual(source.ended, kind in ("clean", "close"))
+                self.assertEqual(source.ended, kind in ("clean", "close", "closed_then_end"))
+                self.assertTrue(response.is_closed)
+                self.assertEqual(response.num_bytes_downloaded, size)
                 self.assertEqual(report["attempts"][0]["bytes"], size)
                 self.assertEqual(run_record.read_run(self.private).attempts[0].body, body[:size])
                 self.assertEqual(report["attempts"][0]["status"], status)
@@ -390,6 +399,126 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
                     saved = Path(temp) / "run.json"
                     saved.write_bytes(self.private)
                     self.assertEqual(cli_result(["inspect-run", str(saved)], exit_code), report)
+
+    async def test_early_closed_body_keeps_read_limits_and_interruptions(self):
+        body = b'{"data":[{"id":"local"}]}'
+        for ending, outcome, exit_code in (
+            ("byte_budget", "inconclusive", 3),
+            ("deadline", "error", 2),
+            ("cancelled", "cancelled", 130),
+        ):
+            with self.subTest(ending=ending):
+                waiting = asyncio.Event()
+                traffic = []
+
+                class Body(httpx.AsyncByteStream):
+                    close_count = 0
+                    ended = False
+
+                    async def __aiter__(self):
+                        yield body[:12]
+                        # If the byte cap stopped the read, iteration must
+                        # never reach this transport-initiated close.
+                        await response.aclose()
+                        waiting.set()
+                        await asyncio.Event().wait()
+                        self.ended = True
+
+                    async def aclose(self):
+                        self.close_count += 1
+
+                source = Body()
+                response = httpx.Response(200, stream=source, headers={
+                    "Content-Type": "application/json", "Content-Length": str(len(body)),
+                })
+
+                def serve(request):
+                    traffic.append(request)
+                    return response
+
+                original_streams, streams_at_exit = [], []
+                original_chunks = live.chunks
+
+                def observe_chunks(reply):
+                    original_streams.append(reply.stream)
+                    return original_chunks(reply)
+
+                class Client(httpx.MockTransport):
+                    async def __aexit__(self, *exc):
+                        streams_at_exit.append(response.stream)
+                        await super().__aexit__(*exc)
+
+                selected = plan("models", "basic", bytes=12 if ending == "byte_budget" else 50,
+                                seconds=1)
+                with patch.object(live, "chunks", side_effect=observe_chunks):
+                    job = asyncio.create_task(live.execute(selected, transport=Client(serve)))
+                    if ending == "cancelled":
+                        await asyncio.wait_for(waiting.wait(), 2)
+                        job.cancel()
+                    run = await asyncio.wait_for(job, 3)
+                self.assertEqual(len(original_streams), 1)
+                self.assertEqual(len(streams_at_exit), 1)
+                self.assertIs(streams_at_exit[0], original_streams[0])
+                self.assertIs(response.stream, original_streams[0])
+                self.assertEqual(run.stop, ending)
+                self.assertEqual(len(traffic), 1)
+                self.assertEqual(source.close_count, 1)
+                self.assertFalse(source.ended)
+                self.assertEqual(waiting.is_set(), ending != "byte_budget")
+                self.assertEqual(response.num_bytes_downloaded, 12)
+                self.assertEqual(run.attempts[0].end, ending)
+                self.assertEqual(run.attempts[0].body, body[:12])
+                report = live_results.summarize(run_record.read_run(run.raw()))
+                self.assertEqual(report["outcome"], outcome)
+                with tempfile.TemporaryDirectory() as temp:
+                    saved = Path(temp) / "run.json"
+                    saved.write_bytes(run.raw())
+                    self.assertEqual(cli_result(["inspect-run", str(saved)], exit_code), report)
+
+    async def test_terminal_restores_stream_before_transport_exit(self):
+        raw = stream(message()).content
+        original_streams, streams_at_exit, traffic = [], [], []
+        original_chunks = live.chunks
+
+        class Body(httpx.AsyncByteStream):
+            close_count = 0
+            ended = False
+
+            async def __aiter__(self):
+                yield raw
+                self.ended = True
+
+            async def aclose(self):
+                self.close_count += 1
+
+        source = Body()
+        response = httpx.Response(200, headers=SSE, stream=source)
+
+        def serve(request):
+            traffic.append(request)
+            return response
+
+        def observe_chunks(reply):
+            original_streams.append(reply.stream)
+            return original_chunks(reply)
+
+        class Client(httpx.MockTransport):
+            async def __aexit__(self, *exc):
+                streams_at_exit.append(response.stream)
+                await super().__aexit__(*exc)
+
+        with patch.object(live, "chunks", side_effect=observe_chunks):
+            run = await live.execute(plan("stream"), transport=Client(serve))
+        self.assertEqual(len(original_streams), 1)
+        self.assertEqual(len(streams_at_exit), 1)
+        self.assertIs(streams_at_exit[0], original_streams[0])
+        self.assertIs(response.stream, original_streams[0])
+        self.assertEqual(len(traffic), 1)
+        self.assertEqual(source.close_count, 1)
+        self.assertFalse(source.ended)
+        self.assertEqual(response.num_bytes_downloaded, len(raw))
+        self.assertEqual(run.attempts[0].body, raw)
+        self.assertEqual(live_results.summarize(run)["outcome"], "pass")
 
     async def test_decisive_status_survives_a_short_or_encoded_body(self):
         for code, status, outcome in ((404, "http_error", "error"), (501, "unsupported", "unsupported")):
