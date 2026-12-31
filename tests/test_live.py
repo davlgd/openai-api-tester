@@ -346,6 +346,51 @@ class ScenarioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["outcome"], "pass")
         self.assertEqual(report["attempts"][0]["stop"], "complete")
 
+    async def test_json_body_end_distinguishes_cleanup_from_read_failure(self):
+        body = b'{"data":[{"id":"local"}]}'
+        self.assertEqual(len(body), 25)
+        for kind, size, status, outcome, exit_code in (
+            ("clean", 25, "observed", "pass", 0),
+            ("close", 25, "observed", "pass", 0),
+            ("read_after_full", 25, "transport", "error", 2),
+            ("read_after_prefix", 12, "transport", "error", 2),
+        ):
+            with self.subTest(kind=kind):
+                class Body(httpx.AsyncByteStream):
+                    ended = False
+                    close_count = 0
+
+                    async def __aiter__(self):
+                        yield body[:12]
+                        if kind == "read_after_prefix":
+                            raise httpx.ReadError(SECRET)
+                        yield body[12:]
+                        if kind == "read_after_full":
+                            raise httpx.ReadError(SECRET)
+                        self.ended = True
+
+                    async def aclose(self):
+                        self.close_count += 1
+                        if kind == "close":
+                            raise httpx.ReadError(SECRET)
+
+                source = Body()
+                response = httpx.Response(200, stream=source, headers={
+                    "Content-Type": "application/json", "Content-Length": str(len(body)),
+                })
+                report = await self.observed(plan("models"), [response])
+                self.assertEqual(len(self.seen), 1)
+                self.assertEqual(source.close_count, 1)
+                self.assertEqual(source.ended, kind in ("clean", "close"))
+                self.assertEqual(report["attempts"][0]["bytes"], size)
+                self.assertEqual(run_record.read_run(self.private).attempts[0].body, body[:size])
+                self.assertEqual(report["attempts"][0]["status"], status)
+                self.assertEqual(report["outcome"], outcome)
+                with tempfile.TemporaryDirectory() as temp:
+                    saved = Path(temp) / "run.json"
+                    saved.write_bytes(self.private)
+                    self.assertEqual(cli_result(["inspect-run", str(saved)], exit_code), report)
+
     async def test_decisive_status_survives_a_short_or_encoded_body(self):
         for code, status, outcome in ((404, "http_error", "error"), (501, "unsupported", "unsupported")):
             reply = httpx.Response(code, content=b"sample page")

@@ -28,8 +28,16 @@ async def chunks(response):
         # In-process transports may provide a preloaded response.
         yield response.content
     else:
-        async for part in response.aiter_raw():
-            yield part
+        try:
+            async for part in response.aiter_raw():
+                yield part
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError):
+            # HTTPX closes the response after the raw iterator reaches EOF
+            # and sets is_closed before closing the underlying stream.
+            # A read failure before EOF leaves is_closed false; do not infer
+            # completion from the bytes or a matching Content-Length.
+            if not response.is_closed:
+                raise
 
 
 async def request(client, run, attempt, url, data, headers, redirects, retries):
