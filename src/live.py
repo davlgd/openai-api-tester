@@ -1,6 +1,7 @@
 """Only an explicitly executed plan can enter this module's network path."""
 
 import asyncio
+from contextlib import aclosing
 import logging
 import os
 from urllib.parse import urlsplit
@@ -23,21 +24,42 @@ def credentials(plan):
     return {"Authorization": "Bearer " + token}
 
 
+class _CompletionStream(httpx.AsyncByteStream):
+    """Observe natural iterator exhaustion; delegate reads and cleanup to HTTPX's stream."""
+
+    def __init__(self, source):
+        self.source = source
+        self.ended = False
+
+    async def __aiter__(self):
+        async for part in self.source:
+            yield part
+        self.ended = True
+
+    async def aclose(self):
+        await self.source.aclose()
+
+
 async def chunks(response):
     if response.is_stream_consumed:
         # In-process transports may provide a preloaded response.
         yield response.content
     else:
+        source = response.stream
+        tracked = _CompletionStream(source)
+        response.stream = tracked
         try:
             async for part in response.aiter_raw():
                 yield part
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError):
-            # HTTPX closes the response after the raw iterator reaches EOF
-            # and sets is_closed before closing the underlying stream.
-            # A read failure before EOF leaves is_closed false; do not infer
-            # completion from the bytes or a matching Content-Length.
-            if not response.is_closed:
+            # HTTPX closes the response after its stream reaches EOF, but
+            # a custom transport may also close it before the read ends.
+            # Preserve a completed read across cleanup errors only when
+            # the underlying iterator actually returned normally.
+            if not (tracked.ended and response.is_closed):
                 raise
+        finally:
+            response.stream = source
 
 
 async def request(client, run, attempt, url, data, headers, redirects, retries):
@@ -75,26 +97,27 @@ async def request(client, run, attempt, url, data, headers, redirects, retries):
         attempt.media = {"text/event-stream": "sse", "application/json": "json"}.get(
             media_type(response), "other")
         terminal = StreamEnd() if attempt.scenario in STREAMS and attempt.media == "sse" else None
-        async for part in chunks(response):
-            await asyncio.sleep(0)
-            remaining = run.remaining_bytes
-            boundary = len(attempt.body) + remaining
-            attempt.body.extend(part[:remaining])
-            if terminal:
-                try:
-                    end = terminal(attempt.body)
-                except InputError:
-                    # Do not claim a successful terminal on malformed data.
-                    # Keep reading only within the original time and byte limits.
-                    terminal = end = None
-                if end is not None and end < boundary:
-                    del attempt.body[end:]
-                    attempt.end = "complete"
+        async with aclosing(chunks(response)) as parts:
+            async for part in parts:
+                await asyncio.sleep(0)
+                remaining = run.remaining_bytes
+                boundary = len(attempt.body) + remaining
+                attempt.body.extend(part[:remaining])
+                if terminal:
+                    try:
+                        end = terminal(attempt.body)
+                    except InputError:
+                        # Do not claim a successful terminal on malformed data.
+                        # Keep reading only within the original time and byte limits.
+                        terminal = end = None
+                    if end is not None and end < boundary:
+                        del attempt.body[end:]
+                        attempt.end = "complete"
+                        return
+                if len(part) >= remaining:
+                    # The cap is inclusive. Do not wait for EOF or another heartbeat at the limit.
+                    attempt.end = run.stop = "byte_budget"
                     return
-            if len(part) >= remaining:
-                # The cap is inclusive. Do not wait for EOF or another heartbeat at the limit.
-                attempt.end = run.stop = "byte_budget"
-                return
         attempt.end = "complete"
 
 
