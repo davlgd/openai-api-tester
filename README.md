@@ -6,14 +6,41 @@ Inspect a recorded response offline or send a request to an OpenAI-compatible AP
 
 ## Installation
 
-Use Python 3.12 or later. Download the wheel and checksum file from [the release](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.2). In a fresh virtual environment, install the downloaded wheel.
+Use Python 3.12 or later. The first two examples require `uv`, which provides `uvx`. If you use `pip`, go straight to [Install a specific release](#install-a-specific-release).
+
+To try the [PyPI package](https://pypi.org/project/openai-api-tester/) once, run the version check in an isolated environment. This prints `0.9.2` and exits without starting a server.
 
 ```sh
-python -m pip install ./openai_api_tester-0.9.2-py3-none-any.whl
-openai-api-tester --version
+uvx --isolated openai-api-tester@0.9.2 --version
 ```
 
-The first install may download dependencies. Stream analysis, comparison and verification work offline after installation. Older package index builds may only include the web interface.
+**Upgrading from 0.2.1 or earlier?** The old launcher can start a web server even when given `--version`. Check the installed version without starting it. Use `uv tool list` for a tool installation or `python -m pip show openai-api-tester` in the environment where you installed it with `pip`.
+
+For regular use, leave any active virtual environment and install the command.
+
+```sh
+uv tool install "openai-api-tester>=0.9.2"
+uv tool list
+```
+
+Check that the tool list shows 0.9.2 or later. Use `command -v openai-api-tester` in a POSIX shell or `Get-Command openai-api-tester` in PowerShell. The executable should be in the directory printed by `uv tool dir --bin`. If another copy takes precedence, adjust your `PATH` before running the examples.
+
+For later updates, run `uv tool upgrade openai-api-tester`.
+
+### Install a specific release
+
+Activate a fresh virtual environment and install the exact version from PyPI.
+
+```sh
+python -m pip install "openai-api-tester==0.9.2"
+python -m pip show openai-api-tester
+```
+
+Check that installation succeeded, that `Version` is `0.9.2` and that `Location` is inside the active environment. Stop if any check fails. An older executable on your `PATH` can start a web server even when given `--version`.
+
+You can also download the wheel and `SHA256SUMS` from [release 0.9.2](https://github.com/davlgd/openai-api-tester/releases/tag/v0.9.2). Compare the wheel's SHA-256 digest with its entry in `SHA256SUMS`, then install it with `python -m pip install ./openai_api_tester-0.9.2-py3-none-any.whl`.
+
+Installation may download dependencies. Stream analysis, comparison and verification work offline after installation.
 
 ## Inspect a recording
 
@@ -79,16 +106,21 @@ The response panel distinguishes empty responses, JSON, HTTP errors and event st
 
 **Restrict access before starting the server.** Anyone who can reach the application can send requests from it. The web tester has no user authentication. Keep the capture interface on the local machine.
 
-Install the [release wheel](#installation) in the environment that runs the service. Start the installed executable as the service command. An unversioned package lookup at startup may select an older build. Check the version in the same environment before starting the server.
+[Install a specific release](#install-a-specific-release) in the service environment. With that environment active, check the installed version and location.
 
 ```sh
-openai-api-tester --version
-unset OAT_LOCAL_PORT
-export ALLOWED_HOSTS=tester.example.org
-openai-api-tester
+python -m pip show openai-api-tester
 ```
 
-Replace the example hostname with the one visitors use. The normal server listens on all IPv4 interfaces on port 9000 when `OAT_LOCAL_PORT` is unset. If your deployment uses `CC_RUN_COMMAND`, set it to `openai-api-tester` after installing the wheel and make sure the environment’s executable directory is on `PATH`.
+Only continue if the version and environment match the intended deployment. Replace the example hostname with the one visitors use. In a POSIX shell, start the executable from that environment.
+
+```sh
+unset OAT_LOCAL_PORT
+export ALLOWED_HOSTS=tester.example.org
+"${VIRTUAL_ENV:?Activate the service environment}/bin/openai-api-tester"
+```
+
+The normal server listens on all IPv4 interfaces on port 9000 when `OAT_LOCAL_PORT` is unset. Use the absolute path to the checked executable for the service command, including `CC_RUN_COMMAND` if applicable.
 
 ### Reaching it from another device
 
@@ -166,4 +198,4 @@ Disabling verification also disables peer authentication when using a client cer
 
 ## License
 
-This project is licensed under the Apache License 2.0. See the [LICENSE](LICENSE) file for details.
+This project is licensed under the Apache License 2.0. See the [LICENSE](https://github.com/davlgd/openai-api-tester/blob/main/LICENSE) file for details.

@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Documentation
+
+- The [installation guide](README.md#installation) covers one-time use, tool installation and pinned releases from PyPI. It explains how to check versions without starting the web server on 0.2.1 or earlier. The deployment example uses the service environment’s executable by absolute path.
+- The [release checklist](docs/releasing.md) covers manual publication, recovery after an interruption and verification of the same files on GitHub and PyPI.
+
 ## [0.9.2] - 2026-12-30
 
 ### Fixed

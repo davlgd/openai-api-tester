@@ -6,7 +6,9 @@ A converter can stop an index collision by dropping the second call. To detect t
 
 ## Run the example
 
-Install the tester in a virtual environment. Use `openai-api-tester --version` to choose the matching [release](https://github.com/davlgd/openai-api-tester/releases). Unpack its `openai_api_tester-<version>.tar.gz` asset or use the matching checkout. Run the following from the directory containing `examples/verify`. Choose a new filename for `candidate.sse` because shell redirection replaces an existing file. The examples need no credentials, model or connection.
+[Install a specific release](../README.md#install-a-specific-release) in a fresh virtual environment. Check the version and location with `python -m pip show openai-api-tester`. Continue only if both match the intended installation. Unpack the matching [release](https://github.com/davlgd/openai-api-tester/releases) asset `openai_api_tester-<version>.tar.gz` or use the corresponding checkout.
+
+Run the following from the directory containing `examples/verify` with that environment active. Choose a new filename for `candidate.sse` because shell redirection replaces an existing file. The examples need no credentials, model or connection.
 
 ```sh
 openai-api-tester replay examples/verify/archive.json

@@ -34,3 +34,7 @@ Check the [open issues](https://github.com/davlgd/openai-api-tester/issues) for 
 For a code change, follow the [development instructions](README.md#development). Include a focused regression test and list the checks you ran, the platforms you tried and any remaining gaps. Keep live requests optional and use simulated services in repeatable tests.
 
 Write commit subjects in the form `type: short description`. For example, `docs: explain how to report a streaming failure`.
+
+## Publish a release
+
+Maintainers follow the [manual release checklist](docs/releasing.md) to publish the same tested files on GitHub and PyPI, compare their SHA-256 digests and verify a clean installation from the index.
