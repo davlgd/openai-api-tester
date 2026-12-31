@@ -80,12 +80,14 @@ An absent report, mismatched exit code or skipped required assertion also blocks
 
 The [occupied slot](../examples/qualification/occupied-slot-failure.json), [valid parallel calls](../examples/qualification/parallel.json) and [ambiguous boundary](../examples/qualification/occupied-slot-uncertain.json) are JSON documents with a `frames` array. The `inspect` command reads SSE. Giving it the JSON directly can produce `no_events` for all three.
 
-From the root of the matching source archive, use the Python environment where you installed the tester. The [example encoder](../examples/encode_frames.py) writes each frame as one SSE event using the [qualification encoding](qualification.md#repeat-the-measurement). It ignores optional client observations. Choose new output names. Stop if any conversion fails.
+The [example encoder](../examples/encode_frames.py) imports the tester from the Python environment running the script. `uv tool install` keeps those modules in a separate environment. [Install a specific release](../README.md#install-a-specific-release) in a fresh virtual environment and keep it active. Check the version and location with `python -m pip show openai-api-tester` before continuing.
+
+Unpack the matching `openai_api_tester-<version>.tar.gz` from the [release assets](https://github.com/davlgd/openai-api-tester/releases) and run the commands from its root. The encoder writes each frame as one SSE event using the [qualification encoding](qualification.md#repeat-the-measurement). It ignores optional client observations. Choose new output names. Stop if any conversion fails.
 
 ```sh
-python examples/encode_frames.py examples/qualification/occupied-slot-failure.json conflict.sse
-python examples/encode_frames.py examples/qualification/parallel.json control.sse
-python examples/encode_frames.py examples/qualification/occupied-slot-uncertain.json partial.sse
+python examples/encode_frames.py examples/qualification/occupied-slot-failure.json conflict.sse &&
+  python examples/encode_frames.py examples/qualification/parallel.json control.sse &&
+  python examples/encode_frames.py examples/qualification/occupied-slot-uncertain.json partial.sse
 ```
 
 Each conversion exits **0**. Run the inspections separately with the default `responses-sse/1` profile.
