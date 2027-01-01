@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import ssl
 import subprocess
@@ -19,7 +20,7 @@ import zlib
 
 import httpx
 
-from src import server, transport
+from src import cli, server, transport
 
 
 MATRIX = [
@@ -425,10 +426,31 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("transport error", output)
 
     def test_listen_options(self):
-        os.environ.pop("OAT_LOCAL_PORT", None)
-        self.assertEqual(server.listen_options(), {"host": "0.0.0.0", "port": 9000})
-        os.environ["OAT_LOCAL_PORT"] = "9001"
-        self.assertEqual(server.listen_options(), {"host": "127.0.0.1", "port": 9001})
+        dev = str(Path(__file__).resolve().parents[1] / "dev.py")
+        for value in (None, "1", "9001", "65535"):
+            with self.subTest(value=value), patch.dict(os.environ), patch("uvicorn.run") as run:
+                if value is None:
+                    os.environ.pop("OAT_LOCAL_PORT", None)
+                else:
+                    os.environ["OAT_LOCAL_PORT"] = value
+                host = "0.0.0.0" if value is None else "127.0.0.1"
+                port = 9000 if value is None else int(value)
+                server.main()
+                run.assert_called_once_with(server.app, host=host, port=port, access_log=False)
+                run.reset_mock()
+                runpy.run_path(dev, run_name="__main__")
+                run.assert_called_once_with("src.server:app", host=host, port=port,
+                                            reload=value is None, access_log=False)
+
+    def test_invalid_listen_options_never_start_server(self):
+        dev = str(Path(__file__).resolve().parents[1] / "dev.py")
+        for value in ("", " ", "abc", "0", "-1", "65536"):
+            with self.subTest(value=value), patch.dict(os.environ, OAT_LOCAL_PORT=value), patch("uvicorn.run") as run:
+                with patch("sys.argv", ["openai-api-tester"]), self.assertRaisesRegex(SystemExit, "OAT_LOCAL_PORT"):
+                    cli.main()
+                with self.assertRaisesRegex(SystemExit, "OAT_LOCAL_PORT"):
+                    runpy.run_path(dev, run_name="__main__")
+                run.assert_not_called()
 
     async def test_tls_failures_name_settings_without_disclosing_paths(self):
         path = "./" + SECRET + "/unavailable.pem"

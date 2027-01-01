@@ -501,9 +501,16 @@ def format_json_response(data: object) -> str:
 
 
 def listen_options():
-    if port := os.environ.get("OAT_LOCAL_PORT"):
-        return {"host": "127.0.0.1", "port": int(port)}
-    return {"host": "0.0.0.0", "port": 9000}
+    port = os.environ.get("OAT_LOCAL_PORT")
+    if port is None:
+        return {"host": "0.0.0.0", "port": 9000}
+    try:
+        number = int(port)
+    except ValueError:
+        number = 0
+    if not 1 <= number <= 65535:
+        raise SystemExit("OAT_LOCAL_PORT must be an integer from 1 to 65535")
+    return {"host": "127.0.0.1", "port": number}
 
 
 def main():
