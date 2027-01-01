@@ -20,7 +20,7 @@ import zlib
 
 import httpx
 
-from src import server, transport
+from src import cli, server, transport
 
 
 MATRIX = [
@@ -446,8 +446,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         dev = str(Path(__file__).resolve().parents[1] / "dev.py")
         for value in ("", " ", "abc", "0", "-1", "65536"):
             with self.subTest(value=value), patch.dict(os.environ, OAT_LOCAL_PORT=value), patch("uvicorn.run") as run:
-                with self.assertRaisesRegex(SystemExit, "OAT_LOCAL_PORT"):
-                    server.main()
+                with patch("sys.argv", ["openai-api-tester"]), self.assertRaisesRegex(SystemExit, "OAT_LOCAL_PORT"):
+                    cli.main()
                 with self.assertRaisesRegex(SystemExit, "OAT_LOCAL_PORT"):
                     runpy.run_path(dev, run_name="__main__")
                 run.assert_not_called()
