@@ -346,10 +346,17 @@ async def response_panel(response: httpx.Response) -> str:
     return await asyncio.to_thread(format_json_response, data)
 
 
+def deadline_error(label):
+    logger.warning("Upstream timeout")
+    return format_error(label or "Request failed", "Request deadline exceeded. "
+                        "The request may have been processed. Check before retrying.")
+
+
 async def send_request(method, url, headers, content, ssl_context):
     label = None
+    deadline = asyncio.timeout(transport.REQUEST_SECONDS)
     try:
-        async with asyncio.timeout(transport.REQUEST_SECONDS):
+        async with deadline:
             async with httpx.AsyncClient(
                 timeout=transport.REQUEST_SECONDS, verify=ssl_context
             ) as client:
@@ -359,13 +366,18 @@ async def send_request(method, url, headers, content, ssl_context):
                     label = http_label(response.status_code)
                     return await response_panel(response)
     except (TimeoutError, httpx.TimeoutException):
-        logger.warning("Upstream timeout")
-        return format_error(label or "Request failed", "Request deadline exceeded. "
-                            "The request may have been processed. Check before retrying.")
+        if asyncio.current_task().cancelling():
+            raise asyncio.CancelledError
+        return deadline_error(label)
     except UnicodeEncodeError:
         logger.warning("Request encoding error")
         return format_error("Cannot encode request", "Use an ASCII token and valid Unicode in the body.")
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, ImportError) as exc:
+        # Stream cleanup can replace the cancellation raised by the deadline.
+        if asyncio.current_task().cancelling():
+            raise asyncio.CancelledError from exc
+        if deadline.expired():
+            return deadline_error(label)
         logger.warning("Upstream transport error (%s)", type(exc).__name__)
         if label:
             return format_error(label, "The connection closed before the response body was complete.")

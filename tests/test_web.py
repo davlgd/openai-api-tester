@@ -356,6 +356,48 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.reply = lambda: httpx.Response(200, json={"result": True})
         self.assertIn("result", await self.submit())
 
+    async def test_deadline_warning_survives_stream_close_error(self):
+        class FailingClose(Stream):
+            async def aclose(self):
+                self.closed = True
+                raise httpx.ReadError("close failed")
+
+        for status in (200, 500):
+            stream = FailingClose(endless=True)
+            self.reply = lambda: httpx.Response(status, stream=stream)
+            with patch.object(transport, "REQUEST_SECONDS", .05):
+                result = await self.submit()
+            self.assertIn(str(status), result)
+            self.assertIn("deadline", result)
+            self.assertIn("Check before retrying", result)
+            self.assertTrue(stream.closed)
+        self.assertEqual(len(self.calls), 2)
+        self.reply = lambda: httpx.Response(200, json={"result": "ok"})
+        self.assertIn("result", await self.submit())
+
+    async def test_cancel_is_not_reported_as_timeout_when_close_fails(self):
+        started = asyncio.Event()
+
+        class FailingClose(Stream):
+            async def __aiter__(self):
+                started.set()
+                await asyncio.Event().wait()
+                yield b""
+
+            async def aclose(self):
+                self.closed = True
+                raise httpx.ReadError("close failed")
+
+        stream = FailingClose()
+        self.reply = lambda: httpx.Response(200, stream=stream)
+        task = asyncio.create_task(server.send_request("POST", "https://upstream.invalid", {}, None, True))
+        await asyncio.wait_for(started.wait(), 2)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(stream.closed)
+        self.assertEqual(len(self.calls), 1)
+
     async def test_cancellation_closes_a_silent_stream(self):
         waiting = asyncio.Event()
 
